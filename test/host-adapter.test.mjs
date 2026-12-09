@@ -113,6 +113,34 @@ function harness() {
   return { ctx, calls, events, append, agent, pending, projections, permissions };
 }
 
+test('passive pages use the durable child address and omit runtime context', async () => {
+  const { ctx } = harness();
+  const parent = { id: 'parent', cwd: '/one', createdAt: 100 };
+  const child = { id: 'child', cwd: '/two', parentSession: 'parent', origin: 'subagent', createdAt: 90 };
+  ctx.get = () => ({ listSessions: async () => [{ header: parent, live: true }, { header: child, live: false, persisted: true }] });
+  ctx.sessionController.resolveAgent = () => assert.fail('Passive history must never resume an agent');
+  ctx.typertGateway.invoke = async ({ method, args: { request } }) => {
+    assert.equal(method, 'events');
+    assert.deepEqual(request.address, { kind: 'subagent', parentSessionId: 'parent', childSessionId: 'child', mode: 'unknown' });
+    assert(!Object.values(request).includes(undefined));
+    const content = [{ type: 'text', text: 'first' }];
+    const user = { seq: 0, type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content } };
+    const events = request.beforeSeq ? [user] : [
+      { ...user, seq: 1, data: { source: { kind: 'runtime-context' }, content } },
+      { seq: 2, type: 'assistant/message', surfaceOp: 'append', data: { message: { content: [{ type: 'thinking', text: 'private' }, { type: 'text', text: 'last' }] } } },
+    ];
+    return { cursor: 2, hasMore: !request.beforeSeq, records: events.map(event => ({ event })) };
+  };
+  const adapter = createHostAdapter(ctx);
+  const directory = await adapter.browseSessions({ limit: 1 });
+  assert.equal((await adapter.browseSessions({ after: directory.next, limit: 1 })).sessions[0].sessionId, 'child');
+  const newest = await adapter.readConversation({ sessionId: 'child', limit: 1 });
+  const oldest = await adapter.readConversation({ sessionId: 'child', limit: 1, beforeSeq: newest.nextBeforeSeq, throughSeq: newest.throughSeq });
+  assert.deepEqual([...oldest.messages, ...newest.messages].map(m => m.text), ['first', 'last']);
+  assert.equal(oldest.nextBeforeSeq, null);
+  await adapter.dispose();
+});
+
 test('catalog normalizes native providers, reasoning options, presets, and sessions', async () => {
   const fixture = harness();
   const adapter = createHostAdapter(fixture.ctx);

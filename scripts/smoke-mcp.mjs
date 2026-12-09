@@ -16,7 +16,7 @@ try {
   assert.deepEqual(tools.tools.map(tool => tool.name).sort(), [
     'dsh_health', 'dsh_catalog', 'dsh_start_task', 'dsh_get_task', 'dsh_wait_task',
     'dsh_list_sessions', 'dsh_send_message', 'dsh_cancel_task',
-    'dsh_list_interactions', 'dsh_respond_interaction',
+    'dsh_list_interactions', 'dsh_respond_interaction', 'dsh_browse_sessions', 'dsh_read_conversation',
   ].sort());
   for (const name of ['dsh_health', 'dsh_catalog', 'dsh_list_sessions']) {
     const result = await client.callTool({ name, arguments: {} });

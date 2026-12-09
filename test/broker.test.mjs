@@ -92,6 +92,81 @@ async function fixture(t) {
   };
 }
 
+test('discovery grant is revocable and never transfers a session', async t => {
+  const f = await fixture(t);
+  f.adapter.browseSessions = async () => ({ sessions: [{ sessionId: 'cold-child' }] });
+  f.adapter.readConversation = async () => ({ messages: [{ text: 'synthetic' }] });
+  const read = () => f.broker.browse('codex', 'history', { sessionId: 'cold-child' });
+  await assert.rejects(read, { code: 'BROWSE_DENIED' });
+  await f.broker.action({ type: 'save-policy', clients: [{ ...f.policies[0], browseAllSessions: true }] });
+  assert.equal((await read()).messages[0].text, 'synthetic');
+  assert.equal((await f.broker.browse('codex', 'directory', {})).sessions[0].sessionId, 'cold-child');
+  await assert.rejects(f.broker.browse('hermes', 'directory', {}), { code: 'BROWSE_DENIED' });
+  assert.throws(() => f.broker.owned('codex', 'cold-child', true), { code: 'SESSION_DENIED' });
+  await f.broker.action({ type: 'save-policy', clients: f.policies });
+  await assert.rejects(read, { code: 'BROWSE_DENIED' });
+});
+
+test('bound run delivers native question and first terminal once, keeping approval in Desktop', async t => {
+  const f = await fixture(t);
+  const origin = crypto.randomUUID();
+  const input = f.input('notify', { orcaSessionId: origin });
+  await assert.rejects(f.broker.start('codex', input), { code: 'ORCA_TARGET_DENIED' });
+  await f.broker.action({ type: 'save-policy', clients: [{ ...f.policies[0], orcaSessionId: origin, parentInteractions: true }] });
+  const { runId, sessionId } = await f.broker.start('codex', input);
+  const sent = [];
+  f.broker.orca = { async send(target, body) { assert.equal(target, origin); sent.push(body); return `receipt-${sent.length}`; }, async receipt() { return 'delivered'; } };
+  f.append(sessionId, 'user/message', { source: { kind: 'runtime-context' } });
+  f.views.get(sessionId).pendingQuestions.push({ questions: [] });
+  f.interactions.set(sessionId, [{ id: 'native-1', kind: 'question', questions: [{ id: 'q', question: 'synthetic?' }] }]);
+  assert.equal(f.interactionScope(sessionId, 'approval'), false);
+  await f.broker.refresh(); await f.broker.refresh(); await f.broker.deliver(); await f.broker.deliver();
+  assert.equal(sent[0].requestId, (await f.broker.interactions('codex', runId)).requests[0].requestId);
+  f.views.get(sessionId).pendingQuestions.length = 0;
+  f.finish(sessionId, 'error');
+  f.append(sessionId, 'user/message', { id: 'later', source: { kind: 'user' } });
+  f.finish(sessionId, 'completed');
+  await f.broker.refresh(); await f.broker.refresh(); await f.broker.deliver(); await f.broker.deliver();
+  assert.deepEqual(sent.map(x => x.kind), ['question', 'turn/end']);
+  assert.equal(sent[1].reason.kind, 'error');
+  assert.equal(sent[1].status, 'failed');
+  assert.equal(f.broker.state.deliveries.every(d => d.status === 'delivered'), true);
+  await f.restart(); await f.broker.deliver();
+  assert.equal(f.broker.state.deliveries.length, 2);
+});
+
+test('failed diagnosis preparation is terminal and replaying admission never resubmits', async t => {
+  const f = await fixture(t);
+  const catalog = await f.adapter.catalog();
+  f.adapter.catalog = async () => ({ ...catalog, presets: [...catalog.presets, { id: 'mozi-ops' }] });
+  await f.broker.action({ type: 'save-policy', clients: [{ ...f.policies[0], presets: ['mozi-ops'] }] });
+  let prepares = 0;
+  f.adapter.send = async () => { prepares++; throw Object.assign(new Error('diagnosis model unavailable'), { code: 'DIAGNOSIS_PREPARE_FAILED' }); };
+  const input = f.input('dev', { preset: 'mozi-ops', diagnosis: { environment: 'dev', startTime: 1, endTime: 2 } });
+  const run = await f.broker.start('codex', input);
+  assert.equal(run.status, 'failed');
+  assert.equal(run.error, 'diagnosis model unavailable');
+  assert.equal((await f.broker.start('codex', input)).runId, run.runId);
+  assert.equal(prepares, 1);
+});
+
+test('an uncertain Orca send is never repeated after restart', async t => {
+  const f = await fixture(t);
+  const origin = crypto.randomUUID();
+  await f.broker.action({ type: 'save-policy', clients: [{ ...f.policies[0], orcaSessionId: origin }] });
+  const run = await f.broker.start('codex', f.input('notify-once', { orcaSessionId: origin }));
+  f.finish(run.sessionId, 'completed');
+  await f.broker.refresh();
+  let calls = 0;
+  f.broker.orca = { async send() { calls++; throw new Error('receipt lost'); } };
+  await f.broker.deliver(); await f.broker.deliver();
+  assert.equal(calls, 1);
+  assert.equal(f.broker.state.deliveries[0].status, 'unproven');
+  await f.restart(); await f.broker.deliver();
+  assert.equal(f.broker.state.deliveries.length, 1);
+  assert.equal(f.broker.state.deliveries[0].status, 'unproven');
+});
+
 test('client credentials determine identity; catalog and state do not return credential hashes', async t => {
   const f = await fixture(t);
   assert.equal(f.broker.authenticate(f.tokens.codex), 'codex');

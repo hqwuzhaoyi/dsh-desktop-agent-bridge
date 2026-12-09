@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { z } from 'zod';
-import { VERSION } from './protocol.mjs';
+import { VERSION, browseSchema, historySchema } from './protocol.mjs';
 const envelope = z.object({ method: z.string().min(1).max(50), params: z.record(z.string(), z.unknown()).default({}) }).strict();
 const runRequest = z.object({ runId: z.string().min(1).max(200) }).strict();
 const waitRequest = runRequest.extend({ seconds: z.number().min(0).max(25).default(20) });
@@ -39,6 +39,8 @@ export async function startHttp(broker) {
         case 'get': result = await broker.get(principal, runRequest.parse(params).runId); break;
         case 'wait': { const p = waitRequest.parse(params); result = await broker.wait(principal, p.runId, p.seconds); break; }
         case 'list': result = { sessions: broker.list(principal) }; break;
+        case 'directory': result = await broker.browse(principal, method, browseSchema.parse(params)); break;
+        case 'history': result = await broker.browse(principal, method, historySchema.parse(params)); break;
         case 'interactions': result = await broker.interactions(principal, runRequest.parse(params).runId); break;
         case 'respond-interaction': result = await broker.respondInteraction(principal, params); break;
         case 'send': result = await broker.send(principal, params); break;

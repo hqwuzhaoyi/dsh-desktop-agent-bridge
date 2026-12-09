@@ -4,11 +4,14 @@ export const PACKAGE_NAME = 'dsh-agent-collaboration';
 export const VERSION = '0.1.1';
 const id = z.string().min(1).max(200);
 const clientId = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
+export const orcaId = z.string().uuid();
 export const clientPolicySchema = z.object({
   id: clientId, label: z.string().min(1).max(80),
   workspaceIds: z.array(id).max(100),
   presets: z.array(z.string().max(200)).max(100),
   models: z.array(id).max(200),
+  orcaSessionId: orcaId.optional(),
+  browseAllSessions: z.boolean().default(false),
   parentInteractions: z.boolean().default(false),
 }).strict();
 export const actionSchema = z.discriminatedUnion('type', [
@@ -29,7 +32,18 @@ export const startSchema = z.object({
   workspaceId: id,
   preset: z.string().max(200),
   selection: selectionSchema,
+  orcaSessionId: orcaId.optional(),
+  diagnosis: z.object({ environment: z.literal('dev'), startTime: z.number().int().nonnegative(), endTime: z.number().int().positive() }).strict().refine(r => r.endTime > r.startTime, '结束时间须晚于开始时间').optional(),
   sessionId: id.optional(),
+}).strict();
+export const browseSchema = z.object({
+  cwd: z.string().min(1).max(8192).optional(), sessionIds: z.array(id).max(100).optional(),
+  after: z.object({ createdAt: z.number(), sessionId: id }).strict().optional(),
+  limit: z.number().int().min(1).max(100).default(50),
+}).strict();
+export const historySchema = z.object({
+  sessionId: id, throughSeq: z.number().int().min(-1).optional(),
+  beforeSeq: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(100).default(50),
 }).strict();
 export const messageSchema = z.object({
   requestId: id, sessionId: id, text: z.string().min(1).max(50000),
