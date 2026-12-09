@@ -8,7 +8,7 @@ const manifest = JSON.parse(await readFile('package.json', 'utf8'));
 assert.equal(manifest.name, PACKAGE_NAME);
 assert.equal(manifest.version, VERSION);
 assert.equal(manifest.license, 'MIT');
-assert.equal(manifest.private, true, 'npm publication is intentionally disabled');
+assert(!manifest.private, 'The plugin is published to npm so DSH can detect updates');
 for (const script of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack']) {
   assert(!manifest.scripts?.[script], `GitHub installation must not run ${script}`);
 }
