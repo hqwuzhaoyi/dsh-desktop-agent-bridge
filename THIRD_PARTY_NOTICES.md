@@ -1,4 +1,4 @@
-The Host adapter follows the public Typert Gateway integration pattern from
+The DSH adapter (src/dsh.mjs) follows the public Typert Gateway integration pattern from
 https://github.com/tonytanglab/deepseek-harness-relay-mcp (0.2.19).
 The upstream project is MIT licensed; its notice is retained below.
 

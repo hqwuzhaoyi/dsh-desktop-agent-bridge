@@ -15,8 +15,7 @@ for (const script of ['preinstall', 'install', 'postinstall', 'prepare', 'prepac
 const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
   { encoding: 'utf8' }).split('\0').filter(Boolean);
 assert(files.length > 0, 'Initialize the source repository before checking release files');
-const built = ['dist/host.mjs', 'dist/client.mjs', 'dist/mcp.mjs',
-  'dist/remote-mcp.mjs', 'dist/THIRD_PARTY_LICENSES.txt'];
+const built = ['dist/host.mjs', 'dist/client.mjs', 'dist/mcp.mjs', 'dist/THIRD_PARTY_LICENSES.txt'];
 const tracked = execFileSync('git', ['ls-files', '-z', '--cached'],
   { encoding: 'utf8' }).split('\0').filter(Boolean);
 for (const file of built) assert(tracked.includes(file), `Built entry must be committed for GitHub installation: ${file}`);
@@ -47,13 +46,10 @@ const [archive] = JSON.parse(packed.stdout);
 const names = archive.files.map(file => file.path);
 const required = ['package.json', 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md',
   'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md',
-  'cordis.patch.yml', 'dist/host.mjs', 'dist/client.mjs', 'dist/mcp.mjs',
-  'dist/remote-mcp.mjs', 'dist/THIRD_PARTY_LICENSES.txt',
-  'scripts/install-local.mjs', 'scripts/install-support.mjs',
-  'scripts/update-local.mjs', 'scripts/uninstall-local.mjs'];
+  'cordis.patch.yml', ...built];
 for (const name of required) assert(names.includes(name), `Package missing ${name}`);
 for (const name of names) {
-  assert(required.includes(name) || /^(?:dist\/[^/]+\.(?:mjs|map)|docs\/[^/]+\.md)$/.test(name),
+  assert(required.includes(name),
     `Unexpected package entry: ${name}`);
 }
 assert(archive.unpackedSize < 25 * 1024 * 1024, 'Unexpected package growth; inspect bundled dependencies');

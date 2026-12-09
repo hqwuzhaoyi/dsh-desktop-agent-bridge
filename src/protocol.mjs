@@ -1,93 +1,79 @@
 import { z } from 'zod';
 
-export const PACKAGE_NAME = 'dsh-agent-collaboration';
-export const VERSION = '0.1.1';
+export const PACKAGE_NAME = 'orca-dsh-bridge';
+export const VERSION = '0.2.0';
+export const TOOL_NAME = 'orca-dsh-bridge';
 const id = z.string().min(1).max(200);
-const clientId = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
-export const orcaId = z.string().uuid();
-export const clientPolicySchema = z.object({
-  id: clientId, label: z.string().min(1).max(80),
-  workspaceIds: z.array(id).max(100),
-  presets: z.array(z.string().max(200)).max(100),
-  models: z.array(id).max(200),
-  orcaSessionId: orcaId.optional(),
-  browseAllSessions: z.boolean().default(false),
-  parentInteractions: z.boolean().default(false),
+
+export const listSchema = z.object({
+  cwd: z.string().min(1).max(8192).optional().describe('只列出此工作目录下的会话'),
+  after: z.object({ createdAt: z.number(), sessionId: id }).strict().optional().describe('上一页返回的 next'),
+  limit: z.number().int().min(1).max(100).default(50),
 }).strict();
-export const actionSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('takeover'), sessionId: id }).strict(),
-  z.object({ type: z.literal('release'), sessionId: id }).strict(),
-  z.object({ type: z.literal('stop'), sessionId: id }).strict(),
-  z.object({ type: z.literal('adopt'), sessionId: id, clientId }).strict(),
-  z.object({ type: z.literal('save-policy'), clients: z.array(clientPolicySchema).max(100) }).strict(),
-  z.object({ type: z.literal('create-client'), id: clientId, label: z.string().min(1).max(80) }).strict(),
-]);
+export const readSchema = z.object({
+  sessionId: id,
+  throughSeq: z.number().int().min(-1).optional().describe('翻页时沿用首页返回的 throughSeq'),
+  beforeSeq: z.number().int().nonnegative().optional().describe('上一页返回的 nextBeforeSeq'),
+  limit: z.number().int().min(1).max(100).default(50),
+}).strict();
 export const selectionSchema = z.object({
   provider: id, model: id, reasoningEffort: z.string().max(80).optional(),
 }).strict();
-export const startSchema = z.object({
-  requestId: id,
-  task: z.string().min(1).max(50000),
+export const sendBase = z.object({
+  requestId: id.describe('幂等键：重试同一请求时保持不变'),
+  text: z.string().min(1).max(50000),
+  sessionId: id.optional().describe('继续已有会话；省略则在 workspaceId 新建会话'),
+  workspaceId: id.optional(),
+  preset: z.string().max(200).optional(),
+  selection: selectionSchema.optional(),
   title: z.string().min(1).max(120).optional(),
-  workspaceId: id,
-  preset: z.string().max(200),
-  selection: selectionSchema,
-  orcaSessionId: orcaId.optional(),
-  diagnosis: z.object({ environment: z.literal('dev'), startTime: z.number().int().nonnegative(), endTime: z.number().int().positive() }).strict().refine(r => r.endTime > r.startTime, '结束时间须晚于开始时间').optional(),
-  sessionId: id.optional(),
+  mode: z.enum(['queue', 'steer']).default('queue').describe('queue 排在当前轮之后，steer 插入正在运行的轮次'),
+  orcaSessionId: z.string().uuid().optional(),
 }).strict();
-export const browseSchema = z.object({
-  cwd: z.string().min(1).max(8192).optional(), sessionIds: z.array(id).max(100).optional(),
-  after: z.object({ createdAt: z.number(), sessionId: id }).strict().optional(),
-  limit: z.number().int().min(1).max(100).default(50),
-}).strict();
-export const historySchema = z.object({
-  sessionId: id, throughSeq: z.number().int().min(-1).optional(),
-  beforeSeq: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(100).default(50),
-}).strict();
-export const messageSchema = z.object({
-  requestId: id, sessionId: id, text: z.string().min(1).max(50000),
-  mode: z.enum(['queue', 'steer']).default('steer'),
-}).strict();
-export const interactionResponseSchema = z.object({
-  runId: id, requestId: id,
-  userReply: z.string().trim().min(1).max(10000).describe('用户对本次请求的实际答复，必须先询问用户；不得自行编造或从子任务内容推断。'),
+export const sendSchema = sendBase.refine(r => r.sessionId || r.workspaceId, '需要 sessionId 或 workspaceId');
+export const sessionSchema = z.object({ sessionId: id }).strict();
+export const answerSchema = z.object({
+  sessionId: id,
+  interactionId: id,
   response: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('approval'), decision: z.enum(['allowed-once', 'rejected']) }).strict(),
+    z.object({
+      kind: z.literal('approval'),
+      decision: z.enum(['always', 'once', 'reject']).default('always')
+        .describe('always：允许，并在本会话内自动允许同一工具；once：只允许这一次；reject：拒绝'),
+    }).strict(),
     z.object({
       kind: z.literal('question'),
       answers: z.array(z.object({
-        id, selected: z.array(z.string().max(2000)).max(100),
-        custom: z.string().max(10000).optional(),
+        id, selected: z.array(z.string().max(2000)).max(100), custom: z.string().max(10000).optional(),
       }).strict()).min(1).max(100),
     }).strict(),
   ]),
 }).strict();
+
+// Desktop UI <-> host service.
+export const actionSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('register'), bot: z.string().min(1).max(200) }).strict(),
+  z.object({ type: z.literal('unregister'), bot: z.string().min(1).max(200) }).strict(),
+  z.object({ type: z.literal('unfollow'), sessionId: id }).strict(),
+]);
 const snapshotSchema = z.object({
   version: z.string(),
-  clients: z.array(z.object({ id, label: z.string() }).passthrough()),
-  sessions: z.array(z.object({ sessionId: id, principal: id, control: z.enum(['agent', 'user']) }).passthrough()),
-  runs: z.array(z.object({ id, status: z.string() }).passthrough()),
-  catalog: z.object({
-    workspaces: z.array(z.object({ workspaceId: id, path: z.string() }).passthrough()),
-    models: z.array(z.object({ provider: id, model: id }).passthrough()),
-    presets: z.array(z.object({ id: z.string(), label: z.string() }).passthrough()),
-    sessions: z.array(z.object({ sessionId: id }).passthrough()),
-  }),
-  policy: z.object({ clients: z.array(clientPolicySchema) }),
+  command: z.string(),
+  bots: z.array(z.object({ name: z.string(), registered: z.boolean() }).passthrough()),
+  botsError: z.string().optional(),
+  follows: z.array(z.object({ sessionId: id, orcaSessionId: z.string() }).passthrough()),
+  outbox: z.array(z.object({ key: z.string(), status: z.string() }).passthrough()),
 });
-const codec = (symbol, schema) => ({
-  mode: 'strict', typeSymbol: `${PACKAGE_NAME}#${symbol}`, create: () => schema,
-});
+const codec = (symbol, schema) => ({ mode: 'strict', typeSymbol: `${PACKAGE_NAME}#${symbol}`, create: () => schema });
 export const clientDescriptors = [
   {
-    id: `${PACKAGE_NAME}#agentCollaboration/snapshot`,
-    service: 'agentCollaboration', namespace: 'agentCollaboration', method: 'snapshot',
+    id: `${PACKAGE_NAME}#orcaDshBridge/snapshot`,
+    service: 'orcaDshBridge', namespace: 'orcaDshBridge', method: 'snapshot',
     invocation: { kind: 'direct' }, parameters: [], result: codec('Snapshot', snapshotSchema),
   },
   {
-    id: `${PACKAGE_NAME}#agentCollaboration/action`,
-    service: 'agentCollaboration', namespace: 'agentCollaboration', method: 'action',
+    id: `${PACKAGE_NAME}#orcaDshBridge/action`,
+    service: 'orcaDshBridge', namespace: 'orcaDshBridge', method: 'action',
     invocation: { kind: 'direct' },
     parameters: [{ name: 'request', wire: 'request', source: 'json', codec: codec('Action', actionSchema) }],
     result: codec('ActionResult', z.record(z.string(), z.unknown())),

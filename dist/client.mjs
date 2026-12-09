@@ -1,4 +1,4 @@
-window.__ModuleLoader__.load({id:"dsh-agent-collaboration",factory:(require)=>{const module={exports:{}};const exports=module.exports;
+window.__ModuleLoader__.load({id:"orca-dsh-bridge",factory:(require)=>{const module={exports:{}};const exports=module.exports;
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -30,13 +30,9 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/client.jsx
 var client_exports = {};
 __export(client_exports, {
+  Settings: () => Settings,
   apply: () => apply,
-  createCollaborationStore: () => createCollaborationStore,
-  currentClientPolicy: () => currentClientPolicy,
-  groupSessions: () => groupSessions,
-  inject: () => inject,
-  replaceClientPolicy: () => replaceClientPolicy,
-  statusLabel: () => statusLabel
+  inject: () => inject
 });
 module.exports = __toCommonJS(client_exports);
 var import_react = __toESM(require("react"), 1);
@@ -19759,68 +19755,45 @@ function date4(params) {
 }
 
 // src/protocol.mjs
-var PACKAGE_NAME = "dsh-agent-collaboration";
+var PACKAGE_NAME = "orca-dsh-bridge";
 var id = external_exports.string().min(1).max(200);
-var clientId = external_exports.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
-var orcaId = external_exports.string().uuid();
-var clientPolicySchema = external_exports.object({
-  id: clientId,
-  label: external_exports.string().min(1).max(80),
-  workspaceIds: external_exports.array(id).max(100),
-  presets: external_exports.array(external_exports.string().max(200)).max(100),
-  models: external_exports.array(id).max(200),
-  orcaSessionId: orcaId.optional(),
-  browseAllSessions: external_exports.boolean().default(false),
-  parentInteractions: external_exports.boolean().default(false)
+var listSchema = external_exports.object({
+  cwd: external_exports.string().min(1).max(8192).optional().describe("\u53EA\u5217\u51FA\u6B64\u5DE5\u4F5C\u76EE\u5F55\u4E0B\u7684\u4F1A\u8BDD"),
+  after: external_exports.object({ createdAt: external_exports.number(), sessionId: id }).strict().optional().describe("\u4E0A\u4E00\u9875\u8FD4\u56DE\u7684 next"),
+  limit: external_exports.number().int().min(1).max(100).default(50)
 }).strict();
-var actionSchema = external_exports.discriminatedUnion("type", [
-  external_exports.object({ type: external_exports.literal("takeover"), sessionId: id }).strict(),
-  external_exports.object({ type: external_exports.literal("release"), sessionId: id }).strict(),
-  external_exports.object({ type: external_exports.literal("stop"), sessionId: id }).strict(),
-  external_exports.object({ type: external_exports.literal("adopt"), sessionId: id, clientId }).strict(),
-  external_exports.object({ type: external_exports.literal("save-policy"), clients: external_exports.array(clientPolicySchema).max(100) }).strict(),
-  external_exports.object({ type: external_exports.literal("create-client"), id: clientId, label: external_exports.string().min(1).max(80) }).strict()
-]);
+var readSchema = external_exports.object({
+  sessionId: id,
+  throughSeq: external_exports.number().int().min(-1).optional().describe("\u7FFB\u9875\u65F6\u6CBF\u7528\u9996\u9875\u8FD4\u56DE\u7684 throughSeq"),
+  beforeSeq: external_exports.number().int().nonnegative().optional().describe("\u4E0A\u4E00\u9875\u8FD4\u56DE\u7684 nextBeforeSeq"),
+  limit: external_exports.number().int().min(1).max(100).default(50)
+}).strict();
 var selectionSchema = external_exports.object({
   provider: id,
   model: id,
   reasoningEffort: external_exports.string().max(80).optional()
 }).strict();
-var startSchema = external_exports.object({
-  requestId: id,
-  task: external_exports.string().min(1).max(5e4),
-  title: external_exports.string().min(1).max(120).optional(),
-  workspaceId: id,
-  preset: external_exports.string().max(200),
-  selection: selectionSchema,
-  orcaSessionId: orcaId.optional(),
-  diagnosis: external_exports.object({ environment: external_exports.literal("dev"), startTime: external_exports.number().int().nonnegative(), endTime: external_exports.number().int().positive() }).strict().refine((r) => r.endTime > r.startTime, "\u7ED3\u675F\u65F6\u95F4\u987B\u665A\u4E8E\u5F00\u59CB\u65F6\u95F4").optional(),
-  sessionId: id.optional()
-}).strict();
-var browseSchema = external_exports.object({
-  cwd: external_exports.string().min(1).max(8192).optional(),
-  sessionIds: external_exports.array(id).max(100).optional(),
-  after: external_exports.object({ createdAt: external_exports.number(), sessionId: id }).strict().optional(),
-  limit: external_exports.number().int().min(1).max(100).default(50)
-}).strict();
-var historySchema = external_exports.object({
-  sessionId: id,
-  throughSeq: external_exports.number().int().min(-1).optional(),
-  beforeSeq: external_exports.number().int().nonnegative().optional(),
-  limit: external_exports.number().int().min(1).max(100).default(50)
-}).strict();
-var messageSchema = external_exports.object({
-  requestId: id,
-  sessionId: id,
+var sendBase = external_exports.object({
+  requestId: id.describe("\u5E42\u7B49\u952E\uFF1A\u91CD\u8BD5\u540C\u4E00\u8BF7\u6C42\u65F6\u4FDD\u6301\u4E0D\u53D8"),
   text: external_exports.string().min(1).max(5e4),
-  mode: external_exports.enum(["queue", "steer"]).default("steer")
+  sessionId: id.optional().describe("\u7EE7\u7EED\u5DF2\u6709\u4F1A\u8BDD\uFF1B\u7701\u7565\u5219\u5728 workspaceId \u65B0\u5EFA\u4F1A\u8BDD"),
+  workspaceId: id.optional(),
+  preset: external_exports.string().max(200).optional(),
+  selection: selectionSchema.optional(),
+  title: external_exports.string().min(1).max(120).optional(),
+  mode: external_exports.enum(["queue", "steer"]).default("queue").describe("queue \u6392\u5728\u5F53\u524D\u8F6E\u4E4B\u540E\uFF0Csteer \u63D2\u5165\u6B63\u5728\u8FD0\u884C\u7684\u8F6E\u6B21"),
+  orcaSessionId: external_exports.string().uuid().optional()
 }).strict();
-var interactionResponseSchema = external_exports.object({
-  runId: id,
-  requestId: id,
-  userReply: external_exports.string().trim().min(1).max(1e4).describe("\u7528\u6237\u5BF9\u672C\u6B21\u8BF7\u6C42\u7684\u5B9E\u9645\u7B54\u590D\uFF0C\u5FC5\u987B\u5148\u8BE2\u95EE\u7528\u6237\uFF1B\u4E0D\u5F97\u81EA\u884C\u7F16\u9020\u6216\u4ECE\u5B50\u4EFB\u52A1\u5185\u5BB9\u63A8\u65AD\u3002"),
+var sendSchema = sendBase.refine((r) => r.sessionId || r.workspaceId, "\u9700\u8981 sessionId \u6216 workspaceId");
+var sessionSchema = external_exports.object({ sessionId: id }).strict();
+var answerSchema = external_exports.object({
+  sessionId: id,
+  interactionId: id,
   response: external_exports.discriminatedUnion("kind", [
-    external_exports.object({ kind: external_exports.literal("approval"), decision: external_exports.enum(["allowed-once", "rejected"]) }).strict(),
+    external_exports.object({
+      kind: external_exports.literal("approval"),
+      decision: external_exports.enum(["always", "once", "reject"]).default("always").describe("always\uFF1A\u5141\u8BB8\uFF0C\u5E76\u5728\u672C\u4F1A\u8BDD\u5185\u81EA\u52A8\u5141\u8BB8\u540C\u4E00\u5DE5\u5177\uFF1Bonce\uFF1A\u53EA\u5141\u8BB8\u8FD9\u4E00\u6B21\uFF1Breject\uFF1A\u62D2\u7EDD")
+    }).strict(),
     external_exports.object({
       kind: external_exports.literal("question"),
       answers: external_exports.array(external_exports.object({
@@ -19831,38 +19804,34 @@ var interactionResponseSchema = external_exports.object({
     }).strict()
   ])
 }).strict();
+var actionSchema = external_exports.discriminatedUnion("type", [
+  external_exports.object({ type: external_exports.literal("register"), bot: external_exports.string().min(1).max(200) }).strict(),
+  external_exports.object({ type: external_exports.literal("unregister"), bot: external_exports.string().min(1).max(200) }).strict(),
+  external_exports.object({ type: external_exports.literal("unfollow"), sessionId: id }).strict()
+]);
 var snapshotSchema = external_exports.object({
   version: external_exports.string(),
-  clients: external_exports.array(external_exports.object({ id, label: external_exports.string() }).passthrough()),
-  sessions: external_exports.array(external_exports.object({ sessionId: id, principal: id, control: external_exports.enum(["agent", "user"]) }).passthrough()),
-  runs: external_exports.array(external_exports.object({ id, status: external_exports.string() }).passthrough()),
-  catalog: external_exports.object({
-    workspaces: external_exports.array(external_exports.object({ workspaceId: id, path: external_exports.string() }).passthrough()),
-    models: external_exports.array(external_exports.object({ provider: id, model: id }).passthrough()),
-    presets: external_exports.array(external_exports.object({ id: external_exports.string(), label: external_exports.string() }).passthrough()),
-    sessions: external_exports.array(external_exports.object({ sessionId: id }).passthrough())
-  }),
-  policy: external_exports.object({ clients: external_exports.array(clientPolicySchema) })
+  command: external_exports.string(),
+  bots: external_exports.array(external_exports.object({ name: external_exports.string(), registered: external_exports.boolean() }).passthrough()),
+  botsError: external_exports.string().optional(),
+  follows: external_exports.array(external_exports.object({ sessionId: id, orcaSessionId: external_exports.string() }).passthrough()),
+  outbox: external_exports.array(external_exports.object({ key: external_exports.string(), status: external_exports.string() }).passthrough())
 });
-var codec2 = (symbol2, schema) => ({
-  mode: "strict",
-  typeSymbol: `${PACKAGE_NAME}#${symbol2}`,
-  create: () => schema
-});
+var codec2 = (symbol2, schema) => ({ mode: "strict", typeSymbol: `${PACKAGE_NAME}#${symbol2}`, create: () => schema });
 var clientDescriptors = [
   {
-    id: `${PACKAGE_NAME}#agentCollaboration/snapshot`,
-    service: "agentCollaboration",
-    namespace: "agentCollaboration",
+    id: `${PACKAGE_NAME}#orcaDshBridge/snapshot`,
+    service: "orcaDshBridge",
+    namespace: "orcaDshBridge",
     method: "snapshot",
     invocation: { kind: "direct" },
     parameters: [],
     result: codec2("Snapshot", snapshotSchema)
   },
   {
-    id: `${PACKAGE_NAME}#agentCollaboration/action`,
-    service: "agentCollaboration",
-    namespace: "agentCollaboration",
+    id: `${PACKAGE_NAME}#orcaDshBridge/action`,
+    service: "orcaDshBridge",
+    namespace: "orcaDshBridge",
     method: "action",
     invocation: { kind: "direct" },
     parameters: [{ name: "request", wire: "request", source: "json", codec: codec2("Action", actionSchema) }],
@@ -19870,620 +19839,104 @@ var clientDescriptors = [
   }
 ];
 
-// src/client.css
-var client_default = `.dsh-ac {
-  --ac-text: var(--dsw-alias-label-primary, #e7e7e7);
-  --ac-muted: var(--dsw-alias-label-tertiary, #969696);
-  --ac-border: var(--dsw-alias-border-l2, #373737);
-  --ac-accent: var(--dsw-alias-state-business-primary, #8baaff);
-  --ac-hover: var(--dsw-alias-interactive-bg-hover, #ffffff0b);
-  --ac-bg: var(--dsw-alias-bg-layer-1, #1c1c1c);
-  color: var(--ac-text);
-  font-size: 12px;
-  line-height: 1.5;
-  box-sizing: border-box;
-}
-.dsh-ac *, .dsh-ac *::before, .dsh-ac *::after { box-sizing: border-box; }
-.dsh-ac button, .dsh-ac input, .dsh-ac select {
-  font: inherit;
-  color: inherit;
-}
-.dsh-ac button {
-  cursor: pointer;
-  background: transparent;
-  border: 1px solid var(--ac-border);
-  border-radius: 6px;
-  padding: 4px 9px;
-}
-.dsh-ac button:hover:not(:disabled) { background: var(--ac-hover); }
-.dsh-ac button:disabled { cursor: default; opacity: .5; }
-.dsh-ac button:focus-visible, .dsh-ac input:focus-visible, .dsh-ac select:focus-visible,
-.dsh-ac summary:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: 2px; }
-.dsh-ac button.dsh-ac-primary {
-  color: var(--ac-accent);
-  border-color: color-mix(in srgb, var(--ac-accent) 40%, transparent);
-  background: color-mix(in srgb, var(--ac-accent) 8%, transparent);
-}
-.dsh-ac-sidebar { width: 100%; border-top: 1px solid var(--ac-border); padding: 7px 0 4px; }
-/* The installed Claude theme otherwise moves every footer plugin into its account popover. */
-body[data-dsh-claude-style][data-dsh-claude-footer-takeover]
-[data-dsh-claude-part~="foot-area"] > [data-dsh-claude-part~="footer-actions"]:has(.dsh-ac) {
-  width: 100%; height: auto; font-size: inherit; line-height: normal; flex-direction: column;
-}
-body[data-dsh-claude-style][data-dsh-claude-footer-takeover]
-[data-dsh-claude-part~="footer-actions"] .dsh-ac.dsh-ac-sidebar { display: block !important; }
-body[data-dsh-claude-style][data-dsh-claude-footer-takeover]
-[data-dsh-claude-part~="footer-actions"] .dsh-ac.dsh-ac-rail { display: flex !important; }
-.dsh-claude-popover-embed:has(> .dsh-ac-sidebar),
-.dsh-claude-popover-embed:has(> .dsh-ac-rail) { display: none; }
-.dsh-ac-heading { display: flex; gap: 4px; align-items: center; padding: 0 8px; }
-.dsh-ac .dsh-ac-heading-label {
-  display: flex; flex: 1; min-width: 0; gap: 6px; align-items: center;
-  border: 0; text-align: left; padding: 5px 0; font-size: 12px; font-weight: 600;
-}
-.dsh-ac-chevron { display: inline-block; color: var(--ac-muted); font-size: 18px; line-height: 16px; }
-.dsh-ac-chevron[data-open=true] { transform: rotate(90deg); }
-.dsh-ac-count { margin-left: auto; color: var(--ac-muted); font-size: 11px; font-weight: 400; }
-.dsh-ac .dsh-ac-icon { border: 0; padding: 5px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.dsh-ac-scroll { max-height: min(260px, 35vh); min-height: 44px; overflow-y: auto; scrollbar-width: thin; padding: 2px 8px; }
-.dsh-ac-group { margin-top: 2px; }
-.dsh-ac-group > summary { cursor: pointer; padding: 5px 3px; color: var(--ac-muted); list-style: none; display: flex; gap: 8px; align-items: center; }
-.dsh-ac-group > summary::before { content: '\u203A'; display: inline-block; width: 7px; flex: none; }
-.dsh-ac-group[open] > summary::before { transform: rotate(90deg); }
-.dsh-ac-client-name { min-width: 0; flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-weight: 500; color: var(--ac-text); }
-.dsh-ac-connection { display: inline-flex; align-items: center; gap: 4px; color: var(--ac-muted); font-size: 10px; white-space: nowrap; flex: none; }
-.dsh-ac-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--ac-muted); }
-.dsh-ac-connection[data-online=true] .dsh-ac-dot { background: var(--dsw-alias-state-success-primary, #65b88b); }
-.dsh-ac-group ul { list-style: none; padding: 0; margin: 0; }
-.dsh-ac-session {
-  display: flex; align-items: center; gap: 3px; min-height: 38px; padding: 4px; margin: 0 0 6px;
-  border: 1px solid color-mix(in srgb, var(--ac-border) 80%, var(--ac-muted));
-  border-radius: 8px; background: var(--ac-bg);
-}
-.dsh-ac-session:hover { border-color: var(--ac-muted); background: var(--ac-hover); }
-.dsh-ac-session[data-control=user] { border-color: color-mix(in srgb, var(--ac-accent) 60%, var(--ac-border)); }
-.dsh-ac .dsh-ac-session-open {
-  display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; width: auto;
-  border: 0; padding: 3px 4px; text-align: left;
-}
-.dsh-ac-title { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 12px; font-weight: 500; }
-.dsh-ac-status {
-  flex: none; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 10px; line-height: 18px; padding: 0 4px; border-radius: 4px;
-  color: var(--ac-muted); background: color-mix(in srgb, currentColor 9%, transparent);
-}
-.dsh-ac-status[data-state=running] { color: var(--ac-accent); }
-.dsh-ac-status[data-state=completed], .dsh-ac-status[data-state=succeeded] { color: var(--dsw-alias-state-success-primary, #65b88b); }
-.dsh-ac-status[data-state*=approval], .dsh-ac-status[data-state*=input],
-.dsh-ac-status[data-state=waiting_answer] { color: var(--dsw-alias-state-warning-primary, #d9af68); }
-.dsh-ac-status[data-state=failed] { color: var(--dsw-alias-state-error-primary, #e28b8b); }
-.dsh-ac-row-actions { display: flex; align-items: center; flex: none; gap: 2px; padding-left: 4px; border-left: 1px solid var(--ac-border); }
-.dsh-ac .dsh-ac-row-actions button {
-  display: inline-flex; align-items: center; justify-content: center; width: auto; min-width: 28px; height: 26px;
-  white-space: nowrap; font-size: 10px; padding: 2px 4px; border: 0; border-radius: 4px; color: var(--ac-muted);
-}
-.dsh-ac-session[data-control=user] .dsh-ac-row-actions button:first-child { color: var(--ac-accent); }
-.dsh-ac .dsh-ac-row-actions .dsh-ac-stop { color: var(--dsw-alias-state-error-primary, #e28b8b); }
-.dsh-ac-empty { color: var(--ac-muted); font-size: 11px; padding: 7px; margin: 0; }
-.dsh-ac-empty button { border: 0; padding: 1px 4px; color: var(--ac-accent); }
-.dsh-ac-error { padding: 8px 10px; margin: 5px 0; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary, #e28b8b) 40%, transparent); border-radius: 7px; color: var(--dsw-alias-state-error-primary, #e28b8b); overflow-wrap: anywhere; font-size: 12px; }
-.dsh-ac-error button { margin: 4px 0 0 6px; }
-.dsh-ac-rail { display: flex; justify-content: center; padding: 4px; }
-.dsh-ac-settings { height: 100%; width: 100%; min-height: 0; overflow-y: auto; padding: calc(var(--dsh-frame-top-clearance, 0px) + 20px) clamp(20px, 4vw, 48px) 36px; font-size: 13px; }
-.dsh-ac-settings > * { max-width: 1050px; margin-left: auto; margin-right: auto; }
-.dsh-ac-page-heading { margin-bottom: 24px; }
-.dsh-ac-page-heading > button { border: 0; padding-left: 0; color: var(--ac-muted); }
-.dsh-ac h2 { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 600; margin: 15px 0 7px; }
-.dsh-ac h2 svg { width: 23px; height: 23px; }
-.dsh-ac-page-heading p { margin: 0; color: var(--ac-muted); font-size: 13px; }
-.dsh-ac-card { padding: 18px; margin-bottom: 15px; border: 1px solid var(--ac-border); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, transparent); }
-.dsh-ac-card h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
-.dsh-ac-card-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.dsh-ac-card-heading code { margin-left: 6px; font-size: 11px; color: var(--ac-muted); font-weight: 400; }
-.dsh-ac-card-heading .dsh-ac-connection { font-size: 11px; }
-.dsh-ac-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; color: var(--ac-muted); }
-.dsh-ac-field input, .dsh-ac-field select { width: 100%; min-width: 0; height: 34px; background: var(--ac-bg); border: 1px solid var(--ac-border); border-radius: 6px; padding: 5px 9px; color: var(--ac-text); }
-.dsh-ac-inline-form { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(120px, 1fr) auto; gap: 10px; align-items: end; }
-.dsh-ac-inline-form > button { min-height: 34px; }
-.dsh-ac-policy-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 15px; }
-.dsh-ac-choices { min-width: 0; margin: 0; border: 1px solid var(--ac-border); border-radius: 7px; padding: 8px; max-height: 220px; overflow-y: auto; scrollbar-width: thin; }
-.dsh-ac-choices legend { padding: 0 4px; font-size: 12px; color: var(--ac-muted); }
-.dsh-ac-choices label { display: flex; align-items: flex-start; gap: 7px; cursor: pointer; padding: 4px 2px; font-size: 12px; }
-.dsh-ac-choices label span { min-width: 0; overflow-wrap: anywhere; }
-.dsh-ac-choices input { margin: 3px 0 0; accent-color: var(--ac-accent); flex: none; }
-.dsh-ac-toggle { display: flex; align-items: center; gap: 7px; margin-top: 14px; cursor: pointer; }
-.dsh-ac-toggle input { margin: 0; accent-color: var(--ac-accent); flex: none; }
-.dsh-ac-hint { font-size: 11px; color: var(--ac-muted); line-height: 1.7; margin: 10px 0 0; }
-.dsh-ac-path { font-size: 11px; color: var(--ac-muted); margin: 10px 0; }
-.dsh-ac-path code { color: var(--ac-text); overflow-wrap: anywhere; user-select: text; }
-.dsh-ac-form-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-.dsh-ac-saved { font-size: 12px; color: var(--dsw-alias-state-success-primary, #65b88b); }
-.dsh-ac-notice { padding: 10px 12px; border-radius: 7px; background: color-mix(in srgb, var(--ac-accent) 8%, transparent); color: var(--ac-accent); }
-@media (max-width: 760px) {
-  .dsh-ac-policy-grid { grid-template-columns: 1fr; }
-  .dsh-ac-inline-form { grid-template-columns: 1fr; }
-}
-`;
-
 // src/client.jsx
 var import_jsx_runtime = require("react/jsx-runtime");
-var PANEL_ID = "agent-collaboration";
-var ACTIVE = /* @__PURE__ */ new Set(["queued", "preparing", "unknown", "running", "waiting_approval", "waiting_input", "waiting_answer", "waiting_for_approval", "waiting_for_input", "awaiting_approval", "awaiting_input"]);
-var STATUS = {
-  queued: "\u6392\u961F\u4E2D",
-  preparing: "\u51C6\u5907\u4E2D",
-  unknown: "\u72B6\u6001\u5F85\u6838\u5B9E",
-  running: "\u6267\u884C\u4E2D",
-  waiting_approval: "\u7B49\u5F85\u4F60\u5BA1\u6279",
-  waiting_for_approval: "\u7B49\u5F85\u4F60\u5BA1\u6279",
-  waiting_input: "\u7B49\u5F85\u4F60\u56DE\u7B54",
-  awaiting_approval: "\u7B49\u5F85\u4F60\u5BA1\u6279",
-  awaiting_input: "\u7B49\u5F85\u4F60\u56DE\u7B54",
-  waiting_for_input: "\u7B49\u5F85\u4F60\u56DE\u7B54",
-  waiting_answer: "\u7B49\u5F85\u4F60\u56DE\u7B54",
-  completed: "\u5DF2\u5B8C\u6210",
-  succeeded: "\u5DF2\u5B8C\u6210",
-  failed: "\u5931\u8D25",
-  blocked: "\u9700\u8981\u5904\u7406",
-  cancelled: "\u5DF2\u505C\u6B62",
-  canceled: "\u5DF2\u505C\u6B62",
-  interrupted: "\u5DF2\u4E2D\u65AD",
-  idle: "\u7A7A\u95F2"
-};
-function statusLabel(status) {
-  return STATUS[status] || (status ? `\u72B6\u6001\uFF1A${status}` : "\u72B6\u6001\u5F85\u786E\u8BA4");
-}
-function groupSessions(data) {
-  const groups = new Map((data?.clients || []).map((client) => [client.id, { ...client, sessions: [] }]));
-  for (const session of data?.sessions || []) {
-    if (!groups.has(session.principal)) {
-      groups.set(session.principal, { id: session.principal, label: session.principal, connected: false, sessions: [] });
-    }
-    groups.get(session.principal).sessions.push(session);
-  }
-  return [...groups.values()];
-}
-function replaceClientPolicy(clients, changed) {
-  return clients.map((client) => client.id === changed.id ? { ...client, ...changed } : client);
-}
-function createCollaborationStore(remote) {
-  let state = { data: null, loadError: "", actionError: "", busy: false };
-  let timer;
-  let epoch = 0;
-  let sequence = 0;
-  let disposed = false;
-  const listeners = /* @__PURE__ */ new Set();
-  const publish = (patch) => {
-    if (disposed) return;
-    state = { ...state, ...patch };
-    for (const listener of listeners) listener();
-  };
-  const refresh = async () => {
-    const request = ++sequence;
-    const generation = epoch;
-    try {
-      const data = await remote("snapshot");
-      if (!disposed && listeners.size && generation === epoch && request === sequence) publish({ data, loadError: "" });
-    } catch (error62) {
-      if (!disposed && listeners.size && generation === epoch && request === sequence) publish({ loadError: error62.message || String(error62) });
-    }
-  };
-  const poll = async (generation) => {
-    await refresh();
-    if (!disposed && listeners.size && generation === epoch) timer = setTimeout(() => poll(generation), 2500);
-  };
-  return {
-    getSnapshot: () => state,
-    subscribe(listener) {
-      if (disposed) return () => {
-      };
-      listeners.add(listener);
-      if (listeners.size === 1) void poll(++epoch);
-      return () => {
-        listeners.delete(listener);
-        if (!listeners.size) {
-          epoch++;
-          clearTimeout(timer);
-        }
-      };
-    },
-    refresh,
-    async act(action) {
-      if (disposed || state.busy) return { ok: false };
-      publish({ busy: true, actionError: "" });
-      try {
-        const value = await remote("action", action);
-        await refresh();
-        return { ok: true, value };
-      } catch (error62) {
-        publish({ actionError: error62.message || String(error62) });
-        return { ok: false };
-      } finally {
-        publish({ busy: false });
-      }
-    },
-    dispose() {
-      disposed = true;
-      epoch++;
-      clearTimeout(timer);
-      listeners.clear();
-    }
-  };
-}
-function Icon({ kind = "agents" }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", { width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true", children: kind === "settings" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 7h16M4 17h16M8 4v6M16 14v6" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "8", cy: "7", r: "2" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "16", cy: "17", r: "2" })
-  ] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "7", y: "3", width: "10", height: "7", rx: "2" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M12 10v4M5 14h14M5 14v3M19 14v3" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "2", y: "17", width: "6", height: "4", rx: "1" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "16", y: "17", width: "6", height: "4", rx: "1" })
-  ] }) });
-}
-function ErrorNotice({ state, store }) {
-  const error62 = state.actionError || state.loadError;
-  if (!error62) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac-error", role: "alert", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: error62 }),
-    state.loadError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: () => void store.refresh(), title: "\u91CD\u65B0\u8BFB\u53D6\u534F\u4F5C\u72B6\u6001", children: "\u91CD\u8BD5" })
+var PANEL_ID = "orca-dsh-bridge";
+var STATUS = { queued: "\u5F85\u53D1\u9001", sent: "\u5DF2\u9001\u8FBE Orca", failed: "\u53D1\u9001\u5931\u8D25" };
+var css = `
+.odb{padding:24px;max-width:760px;overflow:auto;height:100%;box-sizing:border-box;font-size:13px}
+.odb h2{font-size:18px;margin:8px 0 4px}.odb h3{font-size:14px;margin:20px 0 8px}
+.odb p{color:var(--text-secondary,#888);margin:4px 0}
+.odb code{font-size:12px;word-break:break-all}
+.odb ul{list-style:none;padding:0;margin:0}
+.odb li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border,#8883)}
+.odb li span.grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.odb button{cursor:pointer}.odb .err{color:#d33}.odb .ok{color:#2a8}
+.odb-icon{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:0;background:none;color:inherit;cursor:pointer}
+`;
+function Icon() {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", { width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round", "aria-hidden": "true", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "6", cy: "12", r: "3" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "18", cy: "12", r: "3" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M9 12h6" })
   ] });
 }
-function Connection({ client }) {
-  const lastSeen = client.lastSeen ? new Date(client.lastSeen).toLocaleString() : "\u5C1A\u672A\u8FDE\u63A5";
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { className: "dsh-ac-connection", "data-online": Boolean(client.connected), title: `\u8FDE\u63A5\u72B6\u6001\uFF1B\u6700\u8FD1\u8FDE\u63A5\uFF1A${lastSeen}`, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "dsh-ac-dot" }),
-    client.connected ? "\u5728\u7EBF" : "\u79BB\u7EBF"
-  ] });
-}
-function SessionRow({ session, run, store, busy, openSession }) {
-  const status = run?.status || session.status;
-  const human = session.control === "user";
-  const error62 = run?.error && (typeof run.error === "string" ? run.error : run.error.message || "\u4EFB\u52A1\u6267\u884C\u5931\u8D25");
-  const description = `\u6253\u5F00\u539F\u751F\u4F1A\u8BDD\uFF1A${session.title || session.sessionId}\uFF1B${statusLabel(status)}${human ? "\uFF1B\u4F60\u5DF2\u63A5\u7BA1" : ""}${error62 ? `\uFF1B${error62}` : ""}`;
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { className: "dsh-ac-session", "data-control": session.control, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
-      "button",
-      {
-        type: "button",
-        className: "dsh-ac-session-open",
-        onClick: () => openSession(session.sessionId),
-        title: description,
-        "aria-label": description,
-        children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "dsh-ac-title", children: session.title || "\u672A\u547D\u540D\u534F\u4F5C\u4F1A\u8BDD" }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "dsh-ac-status", "data-state": status, children: statusLabel(status) })
-        ]
-      }
-    ),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac-row-actions", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-        "button",
-        {
-          type: "button",
-          disabled: busy,
-          onClick: () => void store.act({ type: human ? "release" : "takeover", sessionId: session.sessionId }),
-          title: human ? "\u4F60\u5DF2\u63A5\u7BA1\uFF1B\u4EA4\u8FD8\u6307\u6325\u6743\uFF0C\u4E0D\u4F1A\u91CD\u653E\u5DF2\u64A4\u56DE\u7684\u6307\u4EE4" : "\u63A5\u7BA1\u6307\u6325\u6743\uFF1B\u5F53\u524D\u5DE5\u4F5C\u7EE7\u7EED\uFF0C\u64A4\u56DE\u5916\u90E8\u6392\u961F\u6307\u4EE4",
-          "aria-label": `${human ? "\u4EA4\u8FD8" : "\u63A5\u7BA1"}\u4F1A\u8BDD\uFF1A${session.title || session.sessionId}`,
-          children: human ? "\u4EA4\u8FD8" : "\u63A5\u7BA1"
-        }
-      ),
-      ACTIVE.has(status) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-        "button",
-        {
-          type: "button",
-          className: "dsh-ac-stop",
-          disabled: busy,
-          onClick: () => void store.act({ type: "stop", sessionId: session.sessionId }),
-          title: "\u505C\u6B62\u5F53\u524D\u4EFB\u52A1\uFF1B\u4FDD\u7559\u5DF2\u4EA7\u751F\u7684\u6587\u4EF6\u6539\u52A8",
-          "aria-label": `\u505C\u6B62\u4EFB\u52A1\uFF1A${session.title || session.sessionId}`,
-          children: "\u505C\u6B62"
-        }
-      )
-    ] })
-  ] });
-}
-function CollaborationSidebar({ store, openSettings, openSession, wide = true }) {
-  const state = (0, import_react.useSyncExternalStore)(store.subscribe, store.getSnapshot);
-  const [expanded, setExpanded] = (0, import_react.useState)(true);
-  const groups = groupSessions(state.data);
-  const runs = new Map((state.data?.runs || []).map((run) => [run.id, run]));
-  if (!wide) return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac dsh-ac-rail", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("style", { children: client_default }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", className: "dsh-ac-icon", onClick: openSettings, title: "Agent \u534F\u4F5C", "aria-label": "\u6253\u5F00 Agent \u534F\u4F5C", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, {}) })
-  ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { className: "dsh-ac dsh-ac-sidebar", "aria-label": "Agent \u534F\u4F5C", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("style", { children: client_default }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac-heading", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
-        "button",
-        {
-          type: "button",
-          className: "dsh-ac-heading-label",
-          "aria-expanded": expanded,
-          onClick: () => setExpanded(!expanded),
-          title: expanded ? "\u6536\u8D77 Agent \u534F\u4F5C" : "\u5C55\u5F00 Agent \u534F\u4F5C",
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "dsh-ac-chevron", "data-open": expanded, children: "\u203A" }),
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, {}),
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Agent \u534F\u4F5C" }),
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "dsh-ac-count", children: state.data?.sessions?.length || 0 })
-          ]
-        }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", className: "dsh-ac-icon", onClick: openSettings, title: "\u534F\u4F5C\u8BBE\u7F6E\u4E0E\u6388\u6743", "aria-label": "\u6253\u5F00\u534F\u4F5C\u8BBE\u7F6E\u4E0E\u6388\u6743", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { kind: "settings" }) })
-    ] }),
-    expanded && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac-scroll", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ErrorNotice, { state, store }),
-      !state.data && !state.loadError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "dsh-ac-empty", role: "status", children: "\u6B63\u5728\u8BFB\u53D6\u534F\u4F5C\u72B6\u6001\u2026" }),
-      state.data && !groups.length && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { className: "dsh-ac-empty", children: [
-        "\u6682\u65E0\u534F\u4F5C Agent\u3002",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: openSettings, children: "\u6DFB\u52A0\u8FDE\u63A5" })
-      ] }),
-      groups.map((group) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { className: "dsh-ac-group", open: true, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { title: `\u5C55\u5F00\u6216\u6536\u8D77 ${group.label || group.id} \u7684\u534F\u4F5C\u4F1A\u8BDD`, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "dsh-ac-client-name", children: group.label || group.id }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Connection, { client: group })
-        ] }),
-        group.sessions.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: group.sessions.map((session) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-          SessionRow,
-          {
-            session,
-            run: runs.get(session.lastRunId),
-            store,
-            busy: state.busy,
-            openSession
-          },
-          session.sessionId
-        )) }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "dsh-ac-empty", children: "\u7B49\u5F85\u5206\u6D3E\u4EFB\u52A1" })
-      ] }, group.id))
-    ] })
-  ] });
-}
-function ChoiceList({ legend, options, selected = [], onChange, disabled }) {
-  const missing = selected.filter((id2) => !options.some((option) => option.id === id2));
-  const choices = [...options, ...missing.map((id2) => ({ id: id2, label: `${id2}\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09` }))];
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { className: "dsh-ac-choices", disabled, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("legend", { children: legend }),
-    !choices.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "dsh-ac-hint", children: "\u6682\u65E0\u53EF\u7528\u8D44\u6E90" }),
-    choices.map((option) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { title: option.description || option.label, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-        "input",
-        {
-          type: "checkbox",
-          checked: selected.includes(option.id),
-          onChange: (event) => onChange(event.target.checked ? [...selected, option.id] : selected.filter((id2) => id2 !== option.id))
-        }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: option.label })
-    ] }, option.id))
-  ] });
-}
-function currentClientPolicy(original, draft, catalog) {
-  const changed = (key) => JSON.stringify(draft[key]) !== JSON.stringify(original[key]);
-  return {
-    ...draft,
-    workspaceIds: changed("workspaceIds") ? draft.workspaceIds.filter((id2) => (catalog.workspaces || []).some((row) => row.workspaceId === id2)) : draft.workspaceIds,
-    presets: changed("presets") ? draft.presets.filter((id2) => (catalog.presets || []).some((row) => row.id === id2)) : draft.presets,
-    models: changed("models") ? draft.models.filter((id2) => (catalog.models || []).some((row) => `${row.provider}/${row.model}` === id2)) : draft.models
-  };
-}
-function ClientPolicy({ client, state, store }) {
-  const [draft, setDraft] = (0, import_react.useState)(client);
-  const [dirty, setDirty] = (0, import_react.useState)(false);
-  const [saved, setSaved] = (0, import_react.useState)(false);
-  const connection = state.data.clients.find((row) => row.id === client.id) || client;
-  const catalog = state.data.catalog || {};
+function Settings({ remote, back }) {
+  const [data, setData] = (0, import_react.useState)(null);
+  const [error62, setError] = (0, import_react.useState)("");
+  const [busy, setBusy] = (0, import_react.useState)(false);
+  const refresh = (0, import_react.useCallback)(() => remote("snapshot").then((value) => {
+    setData(value);
+    setError("");
+  }, (e) => setError(e.message)), [remote]);
   (0, import_react.useEffect)(() => {
-    if (!dirty) setDraft(client);
-  }, [client, dirty]);
-  const change = (key, value) => {
-    setDraft((previous) => ({ ...previous, [key]: value }));
-    setDirty(true);
-    setSaved(false);
-  };
-  const save = async (event) => {
-    event.preventDefault();
-    const result = await store.act({ type: "save-policy", clients: replaceClientPolicy(state.data.policy.clients, currentClientPolicy(client, draft, catalog)) });
-    if (result.ok) {
-      setDirty(false);
-      setSaved(true);
+    void refresh();
+    const timer = setInterval(refresh, 5e3);
+    return () => clearInterval(timer);
+  }, [refresh]);
+  const act = async (request, question) => {
+    if (question && !window.confirm(question)) return;
+    setBusy(true);
+    try {
+      await remote("action", request);
+      await refresh();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
     }
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", { className: "dsh-ac-card", onSubmit: save, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac-card-heading", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", { children: [
-        client.label || client.id,
-        " ",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: client.id })
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", { className: "odb", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("style", { children: css }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: back, children: "\u2190 \u8FD4\u56DE\u5BF9\u8BDD" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "Orca \u2194 DSH Bridge" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "Orca bot \u901A\u8FC7 MCP \u8C03\u7528 DSH\uFF1B\u8DDF\u968F\u7684\u4F1A\u8BDD\u5728\u6BCF\u8F6E\u7ED3\u675F\u3001\u5BA1\u6279\u548C\u63D0\u95EE\u65F6\u56DE\u8C03\u5230\u53D1\u8D77\u7684 Orca \u5BF9\u8BDD\u3002" }),
+    error62 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "err", role: "alert", children: error62 }),
+    !data && !error62 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", children: "\u6B63\u5728\u8BFB\u53D6\u2026" }),
+    data && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u6CE8\u518C\u5230 Orca bot" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        "\u6CE8\u518C\u4F1A\u6267\u884C ",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: "orca bot tools add" }),
+        "\uFF0C\u628A\u4E0B\u9762\u7684\u547D\u4EE4\u52A0\u4E3A\u8BE5 bot \u7684 MCP \u5DE5\u5177\u3002"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Connection, { client: connection })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "dsh-ac-field", children: [
-      "\u663E\u793A\u540D\u79F0",
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: draft.label || "", onChange: (event) => change("label", event.target.value), maxLength: 80, required: true, disabled: state.busy })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "dsh-ac-field", children: [
-      "\u5141\u8BB8\u56DE\u4F20\u7684\u672C\u673A Orca \u5BF9\u8BDD ID\uFF08UUID\uFF0C\u7559\u7A7A\u5173\u95ED\uFF09",
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: draft.orcaSessionId || "", disabled: state.busy, onChange: (event) => change("orcaSessionId", event.target.value.trim() || void 0) })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-        "input",
-        {
-          type: "checkbox",
-          checked: Boolean(draft.browseAllSessions),
-          disabled: state.busy,
-          onChange: (event) => change("browseAllSessions", event.target.checked)
-        }
-      ),
-      "\u5141\u8BB8\u6B64\u5BA2\u6237\u7AEF\u53EA\u8BFB\u6D4F\u89C8\u6240\u6709\u5DE5\u4F5C\u533A\u7684\u4F1A\u8BDD\u548C\u5386\u53F2\u5BF9\u8BDD"
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac-policy-grid", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-        ChoiceList,
-        {
-          legend: "\u5141\u8BB8\u7684\u5DE5\u4F5C\u533A",
-          selected: draft.workspaceIds,
-          disabled: state.busy,
-          options: (catalog.workspaces || []).map((row) => ({ id: row.workspaceId, label: row.title || row.path, description: row.path })),
-          onChange: (value) => change("workspaceIds", value)
-        }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-        ChoiceList,
-        {
-          legend: "\u5141\u8BB8\u7684\u80FD\u529B\u5305",
-          selected: draft.presets,
-          disabled: state.busy,
-          options: (catalog.presets || []).map((row) => ({ id: row.id, label: row.label || row.id })),
-          onChange: (value) => change("presets", value)
-        }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-        ChoiceList,
-        {
-          legend: "\u5141\u8BB8\u7684\u6A21\u578B",
-          selected: draft.models,
-          disabled: state.busy,
-          options: (catalog.models || []).map((row) => ({
-            id: `${row.provider}/${row.model}`,
-            label: row.label || row.model,
-            description: `${row.provider}/${row.model}\uFF1B\u601D\u8003\u5F3A\u5EA6\uFF1A${row.reasoningEfforts?.join("\u3001") || "\u6A21\u578B\u9ED8\u8BA4"}`
-          })),
-          onChange: (value) => change("models", value)
-        }
-      )
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "dsh-ac-hint", children: "\u4EC5\u53EF\u9009\u62E9\u5DF2\u6388\u6743\u8D44\u6E90\uFF1B\u66F4\u6539\u6388\u6743\u7C7B\u522B\u65F6\u4F1A\u79FB\u9664\u5176\u4E2D\u5F53\u524D\u4E0D\u53EF\u7528\u7684\u8D44\u6E90\u3002\u7A7A\u5217\u8868\u8868\u793A\u4E0D\u6388\u6743\uFF1B\u6A21\u578B\u4E0E\u601D\u8003\u5F3A\u5EA6\u7531 Agent \u5728\u521B\u5EFA\u4EFB\u52A1\u65F6\u9009\u62E9\u3002" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "dsh-ac-toggle", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-        "input",
-        {
-          type: "checkbox",
-          checked: Boolean(draft.parentInteractions),
-          disabled: state.busy,
-          "aria-describedby": `dsh-ac-parent-interactions-${client.id}`,
-          onChange: (event) => change("parentInteractions", event.target.checked)
-        }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "\u5728\u7236 Agent \u5904\u5BA1\u6279\u4E0E\u56DE\u7B54" })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "dsh-ac-hint", id: `dsh-ac-parent-interactions-${client.id}`, children: "\u7236 Agent \u5148\u8BE2\u95EE\u4F60\u518D\u56DE\u4F20\uFF0C\u9700\u4FE1\u4EFB\u5176\u4E0D\u4F1A\u81EA\u884C\u4EE3\u6279\u3002\u5BA1\u6279\u4EC5\u5141\u8BB8\u4E00\u6B21\u6216\u62D2\u7EDD\uFF1BDSH \u4ECD\u53EF\u76F4\u63A5\u5904\u7406\uFF0C\u63A5\u7BA1\u540E\u6682\u505C\u8F6C\u53D1\u3002" }),
-    connection.connectionFile && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { className: "dsh-ac-path", children: [
-      "\u8FDE\u63A5\u6587\u4EF6 ",
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: connection.connectionFile })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac-form-actions", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "submit", className: "dsh-ac-primary", disabled: state.busy || !dirty, children: "\u4FDD\u5B58\u6388\u6743" }),
-      dirty && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: state.busy, onClick: () => {
-        setDraft(client);
-        setDirty(false);
-      }, children: "\u53D6\u6D88\u4FEE\u6539" }),
-      saved && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "dsh-ac-saved", role: "status", children: "\u5DF2\u4FDD\u5B58" })
-    ] })
-  ] });
-}
-function CollaborationSettings({ store, backToConversation }) {
-  const state = (0, import_react.useSyncExternalStore)(store.subscribe, store.getSnapshot);
-  const [clientId2, setClientId] = (0, import_react.useState)("");
-  const [label, setLabel] = (0, import_react.useState)("");
-  const [sessionId, setSessionId] = (0, import_react.useState)("");
-  const [recipient, setRecipient] = (0, import_react.useState)("");
-  const [notice, setNotice] = (0, import_react.useState)("");
-  const clients = state.data?.policy?.clients || [];
-  const owned = new Set((state.data?.sessions || []).map((row) => row.sessionId));
-  const ordinary = (state.data?.catalog?.sessions || []).filter((row) => !owned.has(row.sessionId));
-  const create = async (event) => {
-    event.preventDefault();
-    setNotice("");
-    const result = await store.act({ type: "create-client", id: clientId2.trim(), label: label.trim() });
-    if (result.ok) {
-      setClientId("");
-      setLabel("");
-      setNotice("\u5BA2\u6237\u7AEF\u5DF2\u521B\u5EFA\u3002\u8BF7\u5728\u4E0B\u65B9\u9009\u62E9\u5141\u8BB8\u7684\u8D44\u6E90\u5E76\u4FDD\u5B58\u6388\u6743\uFF0C\u518D\u914D\u7F6E\u5BA2\u6237\u7AEF\u8FDE\u63A5\u3002");
-    }
-  };
-  const adopt = async (event) => {
-    event.preventDefault();
-    setNotice("");
-    const result = await store.act({ type: "adopt", sessionId, clientId: recipient });
-    if (result.ok) {
-      setSessionId("");
-      setNotice("\u4F1A\u8BDD\u5DF2\u4EA4\u63A5\uFF0C\u53EF\u5728\u5DE6\u4FA7 Agent \u534F\u4F5C\u533A\u6253\u5F00\u3002");
-    }
-  };
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", { className: "dsh-ac dsh-ac-settings", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("style", { children: client_default }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac-page-heading", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: backToConversation, title: "\u8FD4\u56DE\u539F\u751F\u5BF9\u8BDD", children: "\u2190 \u8FD4\u56DE\u5BF9\u8BDD" }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, {}),
-        "Agent \u534F\u4F5C"
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: data.command }) }),
+      data.botsError && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { className: "err", children: [
+        "\u8BFB\u53D6 Orca bot \u5931\u8D25\uFF1A",
+        data.botsError
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u4F7F\u7528\u5F53\u524D DSH \u684C\u9762\u6267\u884C\u4EFB\u52A1\u3002\u4F60\u59CB\u7EC8\u4FDD\u7559\u5BA1\u6279\u3001\u63A5\u7BA1\u548C\u505C\u6B62\u6743\u9650\u3002" })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ErrorNotice, { state, store }),
-    notice && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "dsh-ac-notice", role: "status", children: notice }),
-    !state.data && !state.loadError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", children: "\u6B63\u5728\u8BFB\u53D6\u534F\u4F5C\u8BBE\u7F6E\u2026" }),
-    state.data && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { className: "dsh-ac-card", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u6DFB\u52A0\u672C\u673A Agent" }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", { className: "dsh-ac-inline-form", onSubmit: create, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "dsh-ac-field", children: [
-            "\u5BA2\u6237\u7AEF\u6807\u8BC6",
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-              "input",
-              {
-                value: clientId2,
-                onChange: (event) => setClientId(event.target.value),
-                placeholder: "\u4F8B\u5982 codex",
-                required: true,
-                pattern: "[a-z][a-z0-9_-]{0,47}",
-                title: "1 \u81F3 48 \u4F4D\uFF0C\u4EE5\u5C0F\u5199\u5B57\u6BCD\u5F00\u5934\uFF0C\u53EF\u5305\u542B\u6570\u5B57\u3001\u4E0B\u5212\u7EBF\u6216\u8FDE\u5B57\u7B26",
-                disabled: state.busy
-              }
-            )
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "dsh-ac-field", children: [
-            "\u663E\u793A\u540D\u79F0",
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: label, onChange: (event) => setLabel(event.target.value), placeholder: "\u4F8B\u5982 Codex", required: true, maxLength: 80, disabled: state.busy })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "submit", className: "dsh-ac-primary", disabled: state.busy || !clientId2.trim() || !label.trim(), children: "\u521B\u5EFA\u8FDE\u63A5" })
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: data.bots.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "grow", title: bot.specialty, children: bot.name }),
+        bot.registered ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "ok", children: "\u5DF2\u6CE8\u518C" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: busy, onClick: () => act({ type: "unregister", bot: bot.name }, `\u4ECE ${bot.name} \u79FB\u9664 orca-dsh-bridge\uFF1F`), children: "\u79FB\u9664" })
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: busy, onClick: () => act(
+          { type: "register", bot: bot.name },
+          `\u5C06 orca-dsh-bridge \u6CE8\u518C\u4E3A ${bot.name} \u7684 MCP \u5DE5\u5177\uFF1F
+
+${data.command}`
+        ), children: "\u6CE8\u518C" })
+      ] }, bot.name)) }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u8DDF\u968F\u4E2D\u7684\u4F1A\u8BDD" }),
+      !data.follows.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u6682\u65E0\u3002Orca bot \u8C03\u7528 dsh_send \u540E\u81EA\u52A8\u8DDF\u968F\u3002" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: data.follows.map((f) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { className: "grow", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: f.sessionId }),
+          " \u2192 Orca ",
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: f.orcaSessionId })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "dsh-ac-hint", children: "\u6BCF\u4E2A Agent \u4F7F\u7528\u72EC\u7ACB\u8FDE\u63A5\u8EAB\u4EFD\uFF1B\u8FDE\u63A5\u6587\u4EF6\u5305\u542B\u51ED\u636E\uFF0C\u8BF7\u4EC5\u4EA4\u7ED9\u5BF9\u5E94\u7684\u672C\u673A\u5BA2\u6237\u7AEF\u3002" })
-      ] }),
-      clients.map((client) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClientPolicy, { client, state, store }, client.id)),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { className: "dsh-ac-card", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u4EA4\u63A5\u666E\u901A\u4F1A\u8BDD" }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "dsh-ac-hint", children: "\u9009\u62E9\u540E\u660E\u786E\u4EA4\u63A5\uFF0C\u8BE5 Agent \u624D\u80FD\u8BFB\u53D6\u5E76\u7EE7\u7EED\u8FD9\u6761\u4F1A\u8BDD\uFF1B\u534F\u4F5C\u4F1A\u8BDD\u4E0D\u80FD\u5728 Agent \u4E4B\u95F4\u8F6C\u79FB\u3002" }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", { className: "dsh-ac-inline-form", onSubmit: adopt, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "dsh-ac-field", children: [
-            "\u666E\u901A\u4F1A\u8BDD",
-            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { value: sessionId, onChange: (event) => setSessionId(event.target.value), required: true, disabled: state.busy, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "", children: "\u9009\u62E9\u4F1A\u8BDD" }),
-              ordinary.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", { value: row.sessionId, children: [
-                row.title || row.sessionId,
-                row.running ? "\uFF08\u6267\u884C\u4E2D\uFF09" : ""
-              ] }, row.sessionId))
-            ] })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "dsh-ac-field", children: [
-            "\u4EA4\u7ED9",
-            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { value: recipient, onChange: (event) => setRecipient(event.target.value), required: true, disabled: state.busy, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "", children: "\u9009\u62E9 Agent" }),
-              clients.map((client) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: client.id, children: client.label || client.id }, client.id))
-            ] })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "submit", disabled: state.busy || !sessionId || !recipient, children: "\u786E\u8BA4\u4EA4\u63A5" })
-        ] })
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "dsh-ac-hint", children: "\u63A5\u7BA1\u4F1A\u64A4\u56DE\u5C1A\u672A\u6267\u884C\u7684\u5916\u90E8\u6307\u4EE4\uFF0C\u5F53\u524D\u5DE5\u4F5C\u7EE7\u7EED\uFF1B\u201C\u505C\u6B62\u201D\u5355\u72EC\u505C\u6B62\u4EFB\u52A1\u3002\u5BA2\u6237\u7AEF\u79BB\u7EBF\u65F6\uFF0CDSH \u5DF2\u5F00\u59CB\u7684\u4EFB\u52A1\u4ECD\u7EE7\u7EED\u3002" })
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: busy, onClick: () => act({ type: "unfollow", sessionId: f.sessionId }), children: "\u53D6\u6D88\u8DDF\u968F" })
+      ] }, f.sessionId)) }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u6700\u8FD1\u56DE\u8C03" }),
+      !data.outbox.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u6682\u65E0\u3002" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: [...data.outbox].reverse().map((entry) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "grow", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: entry.key }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: entry.status === "failed" ? "err" : entry.status === "sent" ? "ok" : "", title: entry.error, children: STATUS[entry.status] ?? entry.status })
+      ] }, entry.key)) })
     ] })
   ] });
 }
-var inject = ["slots", "remote", "layout", "uiWorkspace"];
+var inject = ["slots", "remote", "layout"];
 function apply(ctx) {
   let mount;
   const remote = async (method, ...args) => {
@@ -20494,28 +19947,24 @@ function apply(ctx) {
       mount = void 0;
       throw error62;
     }
-    const result = await ctx.get("remote.agentCollaboration")[method](...args);
-    if (!result.ok) throw new Error(`${result.error?.code || "\u8BF7\u6C42\u5931\u8D25"}\uFF1A${result.error?.message || "\u534F\u4F5C\u670D\u52A1\u672A\u8FD4\u56DE\u7ED3\u679C"}`);
+    const result = await ctx.get("remote.orcaDshBridge")[method](...args);
+    if (!result.ok) throw new Error(`${result.error?.code || "\u8BF7\u6C42\u5931\u8D25"}\uFF1A${result.error?.message || "\u6865\u63A5\u670D\u52A1\u672A\u8FD4\u56DE\u7ED3\u679C"}`);
     return result.value;
   };
-  const store = createCollaborationStore(remote);
-  ctx.effect(() => () => store.dispose(), "agent-collaboration: view polling");
   const face = () => ({
-    store,
-    openSettings: () => ctx.layout.selectPanel(PANEL_ID),
-    backToConversation: () => ctx.layout.selectPanel(null),
-    openSession: (sessionId) => ctx.get("uiWorkspace").openSession(sessionId)
+    remote,
+    open: () => ctx.layout.selectPanel(PANEL_ID),
+    back: () => ctx.layout.selectPanel(null)
   });
   ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({
     name: "sidebar.footer.action",
     id: PANEL_ID,
     order: 10,
     inject: face
-  }, CollaborationSidebar));
-  ctx.slots.inject("main", () => ctx.slots.register({
-    name: "main",
-    key: PANEL_ID,
-    inject: face
-  }, CollaborationSettings));
+  }, ({ open: open2 }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { type: "button", className: "odb-icon", onClick: open2, title: "Orca \u2194 DSH Bridge", "aria-label": "\u6253\u5F00 Orca \u2194 DSH Bridge", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("style", { children: css }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, {})
+  ] })));
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: PANEL_ID, inject: face }, Settings));
 }
 return module.exports;}});

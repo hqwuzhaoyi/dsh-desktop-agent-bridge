@@ -1,109 +1,135 @@
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { unlink, open, mkdir } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { mkdir, open, readFile, unlink } from 'node:fs/promises';
 import Schema from '@deepseek-ai/schemastery';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
-import { createHostAdapter } from './host-adapter.mjs';
-import { localOrca } from './orca.mjs';
-import { Broker, atomicJson } from './broker.mjs';
+import { createDsh } from './dsh.mjs';
+import { orcaCli } from './orca.mjs';
+import { Bridge, atomicJson } from './bridge.mjs';
 import { startHttp } from './http.mjs';
-import { VERSION, hostManifest } from './protocol.mjs';
+import { VERSION, hostManifest, actionSchema, answerSchema, listSchema, readSchema, sendSchema, sessionSchema } from './protocol.mjs';
 
-export const name = 'agent-collaboration';
+export const name = 'orca-dsh-bridge';
 export const inject = ['typert', 'connection', 'typertGateway', 'sessionController', 'sessions', 'agents', 'permissionPresets', 'llm'];
 export const Config = Schema.object({
-  stateDirectory: Schema.string().default(join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'agent-collaboration')).description('协作数据与本机接入凭据目录'),
-  orcaCli: Schema.string().default('orca').description('用于已绑定对话的本机 Orca CLI 命令或绝对路径'),
-  initialWorkspace: Schema.string().default('').description('首次初始化时创建并授权给 Codex 的工作区；留空则在协作设置中配置'),
+  stateDirectory: Schema.string().default(join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'orca-dsh-bridge')).description('桥接状态与本机连接信息目录'),
+  orcaCli: Schema.string().default('orca').description('Orca CLI 命令或绝对路径'),
 });
-class CollaborationService extends TypertRemoteService {
-  constructor(ctx, ready) { super(ctx, 'agentCollaboration'); this.ready = ready; }
-  async snapshot() {
-    const broker = await this.ready;
-    broker.lastDesktopPollAt = new Date().toISOString();
-    return broker.snapshot();
-  }
-  async action(request) { return (await this.ready).action(request); }
+
+const quote = value => /[\s"]/.test(value) ? JSON.stringify(value) : value;
+
+/** The stdio command an Orca bot runs to reach this host. */
+export function mcpCommand(stateDirectory) {
+  const node = /^node(\.exe)?$/i.test(basename(process.execPath)) ? process.execPath : 'node';
+  const script = fileURLToPath(new URL('./mcp.mjs', import.meta.url));
+  return [node, script, '--state', stateDirectory].map(quote).join(' ');
 }
+
+class BridgeService extends TypertRemoteService {
+  constructor(ctx, ready) { super(ctx, 'orcaDshBridge'); this.ready = ready; }
+  async snapshot() { return (await this.ready).snapshot(); }
+  async action(request) { return (await this.ready).action(actionSchema.parse(request)); }
+}
+
+async function acquireLock(path) {
+  try { return await open(path, 'wx'); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const pid = Number(await readFile(path, 'utf8'));
+    try { process.kill(pid, 0); throw new Error('已有 DSH 宿主在使用此桥接目录。'); }
+    catch (e) { if (e.code !== 'ESRCH') throw e; }
+    await unlink(path);
+    return open(path, 'wx');
+  }
+}
+
 export function apply(ctx, config) {
   let resolveReady, rejectReady;
   const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
   ready.catch(() => {});
-  new CollaborationService(ctx, ready);
-  ctx.effect(() => ctx.typert.register(hostManifest), 'agent-collaboration.remote');
+  new BridgeService(ctx, ready);
+  ctx.effect(() => ctx.typert.register(hostManifest), 'orca-dsh-bridge.remote');
   ctx.effect(async function* () {
-    const adapter = createHostAdapter(ctx);
-    let broker, http, timer, lock, offEvent;
-    const endpoint = join(config.stateDirectory, 'endpoint.json');
-    const lockPath = join(config.stateDirectory, 'host.lock');
+    const dir = config.stateDirectory;
+    const endpoint = join(dir, 'endpoint.json');
+    const lockPath = join(dir, 'host.lock');
+    const dsh = createDsh(ctx);
+    const orca = orcaCli(config.orcaCli);
+    const command = mcpCommand(dir);
+    let lock, http, timer, offEvent;
     try {
-      await mkdir(config.stateDirectory, { recursive: true, mode: 0o700 });
-      try {
-        lock = await open(lockPath, 'wx');
-      } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-        const { readFile } = await import('node:fs/promises');
-        const pid = Number(await readFile(lockPath, 'utf8'));
-        let live = true;
-        try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') live = false; }
-        if (live) throw new Error('已有协作宿主使用此数据目录。');
-        await unlink(lockPath);
-        lock = await open(lockPath, 'wx');
-      }
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      lock = await acquireLock(lockPath);
       await lock.writeFile(String(process.pid));
-      broker = await new Broker(adapter, config.stateDirectory, localOrca(config.orcaCli)).init();
-      if (config.initialWorkspace && broker.state.clients.length === 0) {
-        await adapter.createWorkspace(config.initialWorkspace);
-        const catalog = await adapter.catalog();
-        const workspace = catalog.workspaces.find(w =>
-          w.path.replaceAll('\\', '/').toLowerCase() === config.initialWorkspace.replaceAll('\\', '/').toLowerCase());
-        const model = catalog.models.find(m => m.default);
-        const preset = catalog.presets.find(p => p.default);
-        if (!workspace || !model || !preset) throw new Error('无法确定初始工作区、默认模型或能力包；未授权任何资源。');
-        await broker.action({ type: 'create-client', id: 'codex', label: 'Codex' });
-        await broker.action({ type: 'save-policy', clients: [{
-          id: 'codex', label: 'Codex', workspaceIds: [workspace.workspaceId],
-          presets: [preset.id], models: [`${model.provider}/${model.model}`],
-        }] });
-      }
-      http = await startHttp(broker);
-      await atomicJson(endpoint, { url: http.url, pid: process.pid, version: VERSION, startedAt: new Date().toISOString() });
-      resolveReady(broker);
-      let syncing = false;
-      const sync = async sessionId => {
-        if (syncing || broker.stopping) return;
-        syncing = true;
-        try { await broker.refresh(sessionId); await broker.deliver(); }
-        catch (error) { ctx.logger?.warn?.(`协作状态同步失败: ${error.message}`); }
-        finally { syncing = false; }
-      };
-      const changed = sessionId => {
-        if (broker.state.runs.some(r => r.sessionId === sessionId && r.orcaSessionId && !r.finishedAt)) void sync(sessionId);
-      };
-      adapter.onInteractionChanged(changed);
+      const bridge = await new Bridge(dsh, orca, dir).init();
+      const deliver = () => bridge.deliver().catch(error => ctx.logger?.warn?.(`orca-dsh-bridge delivery: ${error.message}`));
+
+      const token = randomBytes(32).toString('base64url');
+      http = await startHttp(token, {
+        health: () => ({ version: VERSION, desktopPid: process.pid }),
+        catalog: () => dsh.catalog(),
+        sessions: params => dsh.listSessions(listSchema.parse(params)),
+        read: params => dsh.readSession(readSchema.parse(params)),
+        send: params => bridge.send(sendSchema.parse(params)),
+        status: params => bridge.status(sessionSchema.parse(params).sessionId),
+        answer: params => bridge.answer(answerSchema.parse(params)),
+        cancel: params => bridge.cancel(sessionSchema.parse(params).sessionId),
+        unfollow: params => bridge.unfollow(sessionSchema.parse(params).sessionId),
+      });
+      await atomicJson(endpoint, { url: http.url, token, pid: process.pid, version: VERSION });
+
+      // Without the interaction stream, approvals and questions stay in the desktop; the rest still works.
+      await dsh.watchInteractions(item => bridge.decide(item), item => { void bridge.onHeld(item).then(deliver); })
+        .catch(error => ctx.logger?.warn?.(`orca-dsh-bridge: approvals stay in the desktop: ${error.message}`));
       offEvent = ctx.on('session/event', (session, event) => {
-        if (event.type === 'turn/end') changed(session.id);
+        if (event.type === 'turn/end' && bridge.following(session.id)) void bridge.onTurnEnd(session.id, event).then(deliver);
       }, { global: true });
-      timer = setInterval(sync, 1500);
+      timer = setInterval(deliver, 3000);
       timer.unref?.();
+
+      let bots = { at: 0 };
+      const loadBots = async () => {
+        try {
+          const list = await orca.bots();
+          bots = { at: Date.now(), list: await Promise.all(list.map(async bot => ({ ...bot, registered: await orca.registered(bot.name) }))) };
+        } catch (error) { bots = { at: Date.now(), list: [], error: error.message }; }
+      };
+      resolveReady({
+        async snapshot() {
+          if (Date.now() - bots.at > 30000) await loadBots();
+          return {
+            version: VERSION, command, bots: bots.list, ...(bots.error ? { botsError: bots.error } : {}),
+            follows: Object.entries(bridge.state.follows).map(([sessionId, f]) => ({ sessionId, ...f })),
+            outbox: bridge.state.outbox.slice(-20).map(({ text, ...entry }) => entry),
+          };
+        },
+        async action(request) {
+          if (request.type === 'unfollow') return bridge.unfollow(request.sessionId);
+          if (request.type === 'register') await orca.register(request.bot, command);
+          else await orca.unregister(request.bot);
+          await loadBots();
+          return { ok: true };
+        },
+      });
     } catch (error) {
       rejectReady(error);
-      if (timer) clearInterval(timer);
+      clearInterval(timer);
+      offEvent?.();
       await http?.close();
-      await lock?.close();
-      if (lock) await unlink(lockPath).catch(() => {});
-      await adapter.dispose?.();
+      await dsh.dispose();
+      if (lock) { await lock.close(); await unlink(lockPath).catch(() => {}); }
       throw error;
     }
     yield async () => {
       clearInterval(timer);
       offEvent?.();
-      await broker.close();
       await http.close();
-      await adapter.dispose?.();
+      await dsh.dispose();
       await unlink(endpoint).catch(() => {});
       await lock.close();
       await unlink(lockPath).catch(() => {});
     };
-  }, 'agent-collaboration.host');
+  }, 'orca-dsh-bridge.host');
 }

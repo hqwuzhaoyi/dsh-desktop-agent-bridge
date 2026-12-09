@@ -1,8 +1,12 @@
 # 更新记录
 
-## Unreleased
+## 0.2.0 — 重新设计为 Orca ↔ DSH Bridge
 
-- 新增供外部 Agent 使用的标准 Skill，说明 MCP 任务分派、续聊、状态判断和真人审批转交；补充 Codex、Hermes 与 Grok Bot 的获取方式。
+- 仓库和包名改为 `orca-dsh-bridge`，插件 ID 同名；不兼容 0.1.x 的状态、连接文件和工具名。
+- 只保留 Orca 与 DSH 互通：9 个 MCP 工具（列出、读取、新建/发消息、状态、回答、停止、取消跟随等），以及跟随会话通过 `orca agent send` 回调每轮结束、审批和提问。
+- 审批交给 Orca 决定：`always`（默认，本会话同一工具自动允许）、`once`、`reject`。
+- 设置面板可一键把 MCP 注册到 Orca bot（`orca bot tools add`）。
+- 删除多客户端身份与授权、接管/交还、项目队列、远程 HTTP 适配器、诊断协议、离线安装脚本和旧文档。
 
 ## 0.1.1 — DSH 插件页安装
 
