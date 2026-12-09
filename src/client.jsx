@@ -48,16 +48,16 @@ export function Settings({ remote, back }) {
     {!data && !error && <p role="status">正在读取…</p>}
     {data && <>
       <h3>注册到 Orca bot</h3>
-      <p>注册会执行 <code>orca bot tools add</code>，把下面的命令加为该 bot 的 MCP 工具。</p>
+      <p>本宿主：<code>{data.host}</code>。注册会执行 <code>orca bot tools add</code>，把下面的命令以 <code>{data.toolName}</code> 加为该 bot 的 MCP 工具；同一个 bot 可以同时注册多个宿主。</p>
       <p><code>{data.command}</code></p>
       {data.botsError && <p className="err">读取 Orca bot 失败：{data.botsError}</p>}
       <ul>{data.bots.map(bot => <li key={bot.name}>
         <span className="grow" title={bot.specialty}>{bot.name}</span>
         {bot.registered ? <>
           <span className="ok">已注册</span>
-          <button type="button" disabled={busy} onClick={() => act({ type: 'unregister', bot: bot.name }, `从 ${bot.name} 移除 orca-dsh-bridge？`)}>移除</button>
+          <button type="button" disabled={busy} onClick={() => act({ type: 'unregister', bot: bot.name }, `从 ${bot.name} 移除 ${data.toolName}？`)}>移除</button>
         </> : <button type="button" disabled={busy} onClick={() => act({ type: 'register', bot: bot.name },
-          `将 orca-dsh-bridge 注册为 ${bot.name} 的 MCP 工具？\n\n${data.command}`)}>注册</button>}
+          `将 ${data.toolName} 注册为 ${bot.name} 的 MCP 工具？\n\n${data.command}`)}>注册</button>}
       </li>)}</ul>
 
       <h3>跟随中的会话</h3>

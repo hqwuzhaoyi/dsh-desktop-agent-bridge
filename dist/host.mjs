@@ -5,8 +5,7 @@ var __export = (target, all) => {
 };
 
 // src/host.mjs
-import { homedir as homedir2 } from "node:os";
-import { basename, join as join3 } from "node:path";
+import { basename as basename2, join as join3 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { mkdir, open as open2, readFile as readFile2, unlink } from "node:fs/promises";
@@ -206,8 +205,9 @@ function createDsh(ctx) {
     state.submit = submit;
     const frames = await ctx.typertGateway.wireStream.open("$events", { args: {} }, void 0, state.peer, state.abort.signal);
     state.iterator = frames[Symbol.asyncIterator]();
-    const ready = await state.iterator.next();
-    if (ready.done || ready.value?.type !== "ready" || !ready.value.clientId) fail("The native interaction stream returned no ready frame.");
+    const deadline = setTimeout(() => state.abort.abort(), 5e3);
+    const ready = await state.iterator.next().finally(() => clearTimeout(deadline));
+    if (state.abort.signal.aborted || ready.done || ready.value?.type !== "ready" || !ready.value.clientId) fail("The native interaction stream returned no ready frame.");
     state.clientId = ready.value.clientId;
     state.loop = (async () => {
       try {
@@ -276,6 +276,221 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
+var searchPath = [process.env.PATH, "/usr/local/bin", "/opt/homebrew/bin", join(homedir(), ".local/bin")].filter(Boolean).join(delimiter);
+function orcaCli(cli = "orca", run = promisify(execFile)) {
+  async function command(args) {
+    let stdout;
+    try {
+      ({ stdout } = await run(cli, [...args, "--json"], {
+        timeout: 15e3,
+        maxBuffer: 1024 * 1024,
+        env: { ...process.env, PATH: searchPath }
+      }));
+    } catch (error62) {
+      if (!error62.stdout) throw error62;
+      stdout = error62.stdout;
+    }
+    const reply = JSON.parse(stdout);
+    if (!reply.ok) throw new Error(reply.error?.message ?? `orca ${args.slice(0, 2).join(" ")} \u5931\u8D25`);
+    return reply.result;
+  }
+  return {
+    /** Queue text in an Orca chat; it wakes the chat's agent as a new turn. */
+    async send(orcaSessionId, text2) {
+      const result = await command(["agent", "send", `orca_session_id:${orcaSessionId}`, text2, "--environment", "local"]);
+      const requestId = result.receipt?.requestId ?? result.requestId;
+      if (result.status !== "accepted" || !requestId) throw new Error("Orca \u672A\u63A5\u6536\u56DE\u8C03\u6D88\u606F\u3002");
+      return requestId;
+    },
+    async bots() {
+      return (await command(["bot", "list"])).bots.map(({ name: name2, specialty }) => ({ name: name2, specialty }));
+    },
+    async registered(bot, name2) {
+      return (await command(["bot", "tools", "--bot", bot])).own.some((tool) => tool.name === name2);
+    },
+    register(bot, name2, line) {
+      return command(["bot", "tools", "add", line, "--name", name2, "--bot", bot]);
+    },
+    unregister(bot, name2) {
+      return command(["bot", "tools", "rm", name2, "--bot", bot]);
+    }
+  };
+}
+
+// src/bridge.mjs
+import { createHash, randomUUID as randomUUID2 } from "node:crypto";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import { basename, join as join2 } from "node:path";
+async function atomicJson(file2, value) {
+  const temp = `${file2}.${randomUUID2()}.tmp`;
+  await writeFile(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
+  await rename(temp, file2);
+}
+var dshHome = () => process.env.DSH_HOME || join2(homedir2(), ".dsh");
+function hostLabel(configured, home = dshHome()) {
+  const label = (configured || basename(home)).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return label || "dsh";
+}
+function fail2(message, code) {
+  throw Object.assign(new Error(message), { code });
+}
+var EXCERPT = 1500;
+var MAX_ATTEMPTS = 20;
+var Bridge = class {
+  constructor(dsh, orca, directory, host = "dsh") {
+    this.host = host;
+    this.dsh = dsh;
+    this.orca = orca;
+    this.file = join2(directory, "state.json");
+  }
+  async init() {
+    try {
+      this.state = JSON.parse(await readFile(this.file, "utf8"));
+    } catch (error62) {
+      if (error62.code !== "ENOENT") throw error62;
+    }
+    this.state ??= {};
+    this.state.follows ??= {};
+    this.state.always ??= [];
+    this.state.requests ??= {};
+    this.state.outbox ??= [];
+    return this;
+  }
+  save() {
+    return atomicJson(this.file, this.state);
+  }
+  following(sessionId) {
+    return this.state.follows[sessionId]?.orcaSessionId;
+  }
+  // ---- Orca -> DSH ----
+  async send({ requestId, text: text2, sessionId, workspaceId, preset, selection, title, mode, orcaSessionId }) {
+    const hash2 = createHash("sha256").update(JSON.stringify({ text: text2, sessionId, workspaceId, preset, selection, title, mode })).digest("hex");
+    const seen = this.state.requests[requestId];
+    if (seen && seen.hash !== hash2) fail2("This requestId was already used for a different request.", "IDEMPOTENCY_CONFLICT");
+    let target = seen?.sessionId ?? sessionId;
+    if (!target) target = await this.dsh.createSession({ workspaceId, preset, selection, title });
+    if (!seen) {
+      this.state.requests[requestId] = { sessionId: target, hash: hash2, at: Date.now() };
+      const ids = Object.keys(this.state.requests);
+      for (const old of ids.slice(0, Math.max(0, ids.length - 1e3))) delete this.state.requests[old];
+    }
+    if (orcaSessionId) this.state.follows[target] = { orcaSessionId, since: (/* @__PURE__ */ new Date()).toISOString() };
+    await this.save();
+    await this.dsh.prompt(target, { text: text2, mode, messageId: requestId });
+    return { sessionId: target, following: this.following(target) ?? null };
+  }
+  status(sessionId) {
+    return {
+      sessionId,
+      running: this.dsh.running(sessionId),
+      following: this.following(sessionId) ?? null,
+      pending: this.dsh.pending(sessionId)
+    };
+  }
+  async answer({ sessionId, interactionId, response }) {
+    const item = this.dsh.pending(sessionId).find((entry) => entry.id === interactionId);
+    if (!item) fail2("This interaction is no longer pending.", "INTERACTION_NOT_PENDING");
+    if (item.kind !== response.kind) fail2(`This interaction is a ${item.kind}.`, "INTERACTION_INVALID_RESPONSE");
+    let value;
+    if (response.kind === "approval") {
+      value = response.decision === "reject" ? "rejected" : "allowed-once";
+      if (response.decision === "always" && !this.allowsAlways(sessionId, item.toolName)) {
+        this.state.always.push({ sessionId, toolName: item.toolName });
+        await this.save();
+      }
+    } else {
+      const missing = item.questions.filter((q) => !response.answers.some((a) => a.id === q.id));
+      if (missing.length) fail2(`Answer every question: ${missing.map((q) => q.id).join(", ")}`, "INTERACTION_INVALID_RESPONSE");
+      value = { answers: response.answers };
+    }
+    await this.dsh.respond(sessionId, interactionId, value);
+    return { submitted: true };
+  }
+  async cancel(sessionId) {
+    await this.dsh.cancel(sessionId);
+    return { cancelled: true };
+  }
+  async unfollow(sessionId) {
+    delete this.state.follows[sessionId];
+    this.state.always = this.state.always.filter((rule) => rule.sessionId !== sessionId);
+    await this.save();
+    return { following: null };
+  }
+  // ---- DSH -> Orca ----
+  allowsAlways(sessionId, toolName2) {
+    return this.state.always.some((rule) => rule.sessionId === sessionId && rule.toolName === toolName2);
+  }
+  /** Verdict for a native approval or question; see dsh.watchInteractions. */
+  decide(item) {
+    if (!this.following(item.sessionId)) return "pass";
+    if (item.kind === "approval" && this.allowsAlways(item.sessionId, item.toolName)) return "allow";
+    return "hold";
+  }
+  async onHeld(item) {
+    const lines = item.kind === "approval" ? [
+      `DSH \u4F1A\u8BDD ${item.sessionId} \u7B49\u5F85\u5BA1\u6279\uFF1A\u5DE5\u5177 ${item.toolName}${item.reason ? `\uFF0C\u539F\u56E0\uFF1A${item.reason}` : ""}\u3002`,
+      `\u7528 dsh_answer \u56DE\u7B54\uFF1AinteractionId=${item.id}\uFF0Cdecision \u4E3A always\uFF08\u672C\u4F1A\u8BDD\u5185\u8BE5\u5DE5\u5177\u81EA\u52A8\u5141\u8BB8\uFF09\u3001once \u6216 reject\u3002`
+    ] : [
+      `DSH \u4F1A\u8BDD ${item.sessionId} \u63D0\u51FA\u95EE\u9898\uFF1A`,
+      ...item.questions.map((q) => `- [${q.id}] ${q.question ?? q.header ?? ""}${q.options?.length ? `\uFF08\u9009\u9879\uFF1A${q.options.map((o) => o.label).join(" / ")}\uFF09` : ""}`),
+      `\u7528 dsh_answer \u56DE\u7B54\uFF1AinteractionId=${item.id}\u3002`
+    ];
+    await this.enqueue(item.sessionId, `${item.sessionId}:ask:${item.id}`, lines);
+  }
+  async onTurnEnd(sessionId, event) {
+    if (!this.following(sessionId)) return;
+    const key = `${sessionId}:turn:${event.seq}`;
+    if (this.state.outbox.some((entry) => entry.key === key)) return;
+    let excerpt = "";
+    try {
+      const { messages } = await this.dsh.readSession({ sessionId, limit: 20 });
+      excerpt = messages.findLast((m) => m.role === "assistant" && m.text)?.text ?? "";
+    } catch {
+    }
+    if (excerpt.length > EXCERPT) excerpt = `${excerpt.slice(0, EXCERPT)}\u2026`;
+    await this.enqueue(sessionId, key, [
+      `DSH \u4F1A\u8BDD ${sessionId} \u672C\u8F6E\u7ED3\u675F\uFF1A${event.data?.reason?.kind ?? "unknown"}\u3002`,
+      ...excerpt ? ["\u56DE\u590D\u6458\u5F55\uFF1A", excerpt] : [],
+      "\u7528 dsh_read \u8BFB\u53D6\u5168\u6587\uFF0Cdsh_send \u7EE7\u7EED\u3002"
+    ]);
+  }
+  async enqueue(sessionId, key, lines) {
+    if (this.state.outbox.some((entry) => entry.key === key)) return;
+    const text2 = [`[orca-dsh-bridge ${this.host}]`, ...lines, `(host=${this.host} sessionId=${sessionId} key=${key})`].join("\n");
+    this.state.outbox.push({ key, sessionId, orcaSessionId: this.following(sessionId), text: text2, status: "queued", attempts: 0, retryAt: 0 });
+    const done = this.state.outbox.filter((entry) => entry.status !== "queued");
+    if (done.length > 200) this.state.outbox = this.state.outbox.filter((entry) => !done.slice(0, done.length - 200).includes(entry));
+    await this.save();
+  }
+  /** Send due callbacks one at a time; a failed send is retried with backoff. */
+  async deliver(now = Date.now()) {
+    if (this.delivering) return;
+    this.delivering = true;
+    try {
+      for (const entry of this.state.outbox) {
+        if (entry.status !== "queued" || entry.retryAt > now) continue;
+        try {
+          entry.requestId = await this.orca.send(entry.orcaSessionId, entry.text);
+          entry.status = "sent";
+          entry.sentAt = (/* @__PURE__ */ new Date()).toISOString();
+        } catch (error62) {
+          entry.attempts++;
+          entry.error = error62.message;
+          entry.retryAt = now + Math.min(entry.attempts, 12) * 5e3;
+          if (entry.attempts >= MAX_ATTEMPTS) entry.status = "failed";
+        }
+        await this.save();
+      }
+    } finally {
+      this.delivering = false;
+    }
+  }
+};
+
+// src/http.mjs
+import { createServer } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -19994,10 +20209,54 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
+// src/http.mjs
+var envelope = external_exports.object({ method: external_exports.string().min(1).max(50), params: external_exports.record(external_exports.string(), external_exports.unknown()).default({}) }).strict();
+async function startHttp(token, handlers) {
+  const expected = Buffer.from(`Bearer ${token}`);
+  let host;
+  const server = createServer(async (req, res) => {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    const reply = (status, body) => {
+      res.writeHead(status);
+      res.end(JSON.stringify(body));
+    };
+    const auth = Buffer.from(req.headers.authorization ?? "");
+    if (req.headers.host !== host || req.headers.origin !== void 0) return reply(403, { error: "\u6765\u6E90\u4E0D\u5141\u8BB8\u3002" });
+    if (req.method !== "POST" || req.url !== "/rpc") return reply(404, { error: "\u63A5\u53E3\u4E0D\u5B58\u5728\u3002" });
+    if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return reply(401, { error: "\u63A5\u5165\u51ED\u636E\u65E0\u6548\u3002" });
+    try {
+      const chunks = [];
+      let length = 0;
+      for await (const chunk of req) {
+        if ((length += chunk.length) > 128 * 1024) return reply(413, { error: "\u8BF7\u6C42\u8FC7\u5927\u3002" });
+        chunks.push(chunk);
+      }
+      const { method, params } = envelope.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      if (!Object.hasOwn(handlers, method)) return reply(404, { error: "\u672A\u63D0\u4F9B\u6B64\u64CD\u4F5C\u3002" });
+      reply(200, { result: await handlers[method](params) });
+    } catch (error62) {
+      reply(400, { error: error62.message, code: error62.code ?? "REQUEST_FAILED" });
+    }
+  });
+  server.requestTimeout = 3e4;
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  host = `127.0.0.1:${server.address().port}`;
+  return {
+    url: `http://${host}/rpc`,
+    close: () => {
+      server.closeAllConnections();
+      return new Promise((resolve) => server.close(resolve));
+    }
+  };
+}
+
 // src/protocol.mjs
 var PACKAGE_NAME = "orca-dsh-bridge";
 var VERSION = "0.2.0";
-var TOOL_NAME = "orca-dsh-bridge";
+var toolName = (label) => `orca-dsh-bridge-${label}`;
 var id = external_exports.string().min(1).max(200);
 var listSchema = external_exports.object({
   cwd: external_exports.string().min(1).max(8192).optional().describe("\u53EA\u5217\u51FA\u6B64\u5DE5\u4F5C\u76EE\u5F55\u4E0B\u7684\u4F1A\u8BDD"),
@@ -20053,6 +20312,8 @@ var actionSchema = external_exports.discriminatedUnion("type", [
 ]);
 var snapshotSchema = external_exports.object({
   version: external_exports.string(),
+  host: external_exports.string(),
+  toolName: external_exports.string(),
   command: external_exports.string(),
   bots: external_exports.array(external_exports.object({ name: external_exports.string(), registered: external_exports.boolean() }).passthrough()),
   botsError: external_exports.string().optional(),
@@ -20088,268 +20349,17 @@ var hostManifest = {
   model: { services: [], events: [], objects: [] }
 };
 
-// src/orca.mjs
-var searchPath = [process.env.PATH, "/usr/local/bin", "/opt/homebrew/bin", join(homedir(), ".local/bin")].filter(Boolean).join(delimiter);
-function orcaCli(cli = "orca", run = promisify(execFile)) {
-  async function command(args) {
-    let stdout;
-    try {
-      ({ stdout } = await run(cli, [...args, "--json"], {
-        timeout: 15e3,
-        maxBuffer: 1024 * 1024,
-        env: { ...process.env, PATH: searchPath }
-      }));
-    } catch (error62) {
-      if (!error62.stdout) throw error62;
-      stdout = error62.stdout;
-    }
-    const reply = JSON.parse(stdout);
-    if (!reply.ok) throw new Error(reply.error?.message ?? `orca ${args.slice(0, 2).join(" ")} \u5931\u8D25`);
-    return reply.result;
-  }
-  return {
-    /** Queue text in an Orca chat; it wakes the chat's agent as a new turn. */
-    async send(orcaSessionId, text2) {
-      const result = await command(["agent", "send", `orca_session_id:${orcaSessionId}`, text2, "--environment", "local"]);
-      const requestId = result.receipt?.requestId ?? result.requestId;
-      if (result.status !== "accepted" || !requestId) throw new Error("Orca \u672A\u63A5\u6536\u56DE\u8C03\u6D88\u606F\u3002");
-      return requestId;
-    },
-    async bots() {
-      return (await command(["bot", "list"])).bots.map(({ name: name2, specialty }) => ({ name: name2, specialty }));
-    },
-    async registered(bot) {
-      return (await command(["bot", "tools", "--bot", bot])).own.some((tool) => tool.name === TOOL_NAME);
-    },
-    register(bot, line) {
-      return command(["bot", "tools", "add", line, "--name", TOOL_NAME, "--bot", bot]);
-    },
-    unregister(bot) {
-      return command(["bot", "tools", "rm", TOOL_NAME, "--bot", bot]);
-    }
-  };
-}
-
-// src/bridge.mjs
-import { createHash, randomUUID as randomUUID2 } from "node:crypto";
-import { readFile, rename, writeFile } from "node:fs/promises";
-import { join as join2 } from "node:path";
-async function atomicJson(file2, value) {
-  const temp = `${file2}.${randomUUID2()}.tmp`;
-  await writeFile(temp, JSON.stringify(value, null, 2) + "\n", { mode: 384 });
-  await rename(temp, file2);
-}
-function fail2(message, code) {
-  throw Object.assign(new Error(message), { code });
-}
-var EXCERPT = 1500;
-var MAX_ATTEMPTS = 20;
-var Bridge = class {
-  constructor(dsh, orca, directory) {
-    this.dsh = dsh;
-    this.orca = orca;
-    this.file = join2(directory, "state.json");
-  }
-  async init() {
-    try {
-      this.state = JSON.parse(await readFile(this.file, "utf8"));
-    } catch (error62) {
-      if (error62.code !== "ENOENT") throw error62;
-    }
-    this.state ??= {};
-    this.state.follows ??= {};
-    this.state.always ??= [];
-    this.state.requests ??= {};
-    this.state.outbox ??= [];
-    return this;
-  }
-  save() {
-    return atomicJson(this.file, this.state);
-  }
-  following(sessionId) {
-    return this.state.follows[sessionId]?.orcaSessionId;
-  }
-  // ---- Orca -> DSH ----
-  async send({ requestId, text: text2, sessionId, workspaceId, preset, selection, title, mode, orcaSessionId }) {
-    const hash2 = createHash("sha256").update(JSON.stringify({ text: text2, sessionId, workspaceId, preset, selection, title, mode })).digest("hex");
-    const seen = this.state.requests[requestId];
-    if (seen && seen.hash !== hash2) fail2("This requestId was already used for a different request.", "IDEMPOTENCY_CONFLICT");
-    let target = seen?.sessionId ?? sessionId;
-    if (!target) target = await this.dsh.createSession({ workspaceId, preset, selection, title });
-    if (!seen) {
-      this.state.requests[requestId] = { sessionId: target, hash: hash2, at: Date.now() };
-      const ids = Object.keys(this.state.requests);
-      for (const old of ids.slice(0, Math.max(0, ids.length - 1e3))) delete this.state.requests[old];
-    }
-    if (orcaSessionId) this.state.follows[target] = { orcaSessionId, since: (/* @__PURE__ */ new Date()).toISOString() };
-    await this.save();
-    await this.dsh.prompt(target, { text: text2, mode, messageId: requestId });
-    return { sessionId: target, following: this.following(target) ?? null };
-  }
-  status(sessionId) {
-    return {
-      sessionId,
-      running: this.dsh.running(sessionId),
-      following: this.following(sessionId) ?? null,
-      pending: this.dsh.pending(sessionId)
-    };
-  }
-  async answer({ sessionId, interactionId, response }) {
-    const item = this.dsh.pending(sessionId).find((entry) => entry.id === interactionId);
-    if (!item) fail2("This interaction is no longer pending.", "INTERACTION_NOT_PENDING");
-    if (item.kind !== response.kind) fail2(`This interaction is a ${item.kind}.`, "INTERACTION_INVALID_RESPONSE");
-    let value;
-    if (response.kind === "approval") {
-      value = response.decision === "reject" ? "rejected" : "allowed-once";
-      if (response.decision === "always" && !this.allowsAlways(sessionId, item.toolName)) {
-        this.state.always.push({ sessionId, toolName: item.toolName });
-        await this.save();
-      }
-    } else {
-      const missing = item.questions.filter((q) => !response.answers.some((a) => a.id === q.id));
-      if (missing.length) fail2(`Answer every question: ${missing.map((q) => q.id).join(", ")}`, "INTERACTION_INVALID_RESPONSE");
-      value = { answers: response.answers };
-    }
-    await this.dsh.respond(sessionId, interactionId, value);
-    return { submitted: true };
-  }
-  async cancel(sessionId) {
-    await this.dsh.cancel(sessionId);
-    return { cancelled: true };
-  }
-  async unfollow(sessionId) {
-    delete this.state.follows[sessionId];
-    this.state.always = this.state.always.filter((rule) => rule.sessionId !== sessionId);
-    await this.save();
-    return { following: null };
-  }
-  // ---- DSH -> Orca ----
-  allowsAlways(sessionId, toolName) {
-    return this.state.always.some((rule) => rule.sessionId === sessionId && rule.toolName === toolName);
-  }
-  /** Verdict for a native approval or question; see dsh.watchInteractions. */
-  decide(item) {
-    if (!this.following(item.sessionId)) return "pass";
-    if (item.kind === "approval" && this.allowsAlways(item.sessionId, item.toolName)) return "allow";
-    return "hold";
-  }
-  async onHeld(item) {
-    const lines = item.kind === "approval" ? [
-      `DSH \u4F1A\u8BDD ${item.sessionId} \u7B49\u5F85\u5BA1\u6279\uFF1A\u5DE5\u5177 ${item.toolName}${item.reason ? `\uFF0C\u539F\u56E0\uFF1A${item.reason}` : ""}\u3002`,
-      `\u7528 dsh_answer \u56DE\u7B54\uFF1AinteractionId=${item.id}\uFF0Cdecision \u4E3A always\uFF08\u672C\u4F1A\u8BDD\u5185\u8BE5\u5DE5\u5177\u81EA\u52A8\u5141\u8BB8\uFF09\u3001once \u6216 reject\u3002`
-    ] : [
-      `DSH \u4F1A\u8BDD ${item.sessionId} \u63D0\u51FA\u95EE\u9898\uFF1A`,
-      ...item.questions.map((q) => `- [${q.id}] ${q.question ?? q.header ?? ""}${q.options?.length ? `\uFF08\u9009\u9879\uFF1A${q.options.map((o) => o.label).join(" / ")}\uFF09` : ""}`),
-      `\u7528 dsh_answer \u56DE\u7B54\uFF1AinteractionId=${item.id}\u3002`
-    ];
-    await this.enqueue(item.sessionId, `${item.sessionId}:ask:${item.id}`, lines);
-  }
-  async onTurnEnd(sessionId, event) {
-    if (!this.following(sessionId)) return;
-    const key = `${sessionId}:turn:${event.seq}`;
-    if (this.state.outbox.some((entry) => entry.key === key)) return;
-    let excerpt = "";
-    try {
-      const { messages } = await this.dsh.readSession({ sessionId, limit: 20 });
-      excerpt = messages.findLast((m) => m.role === "assistant" && m.text)?.text ?? "";
-    } catch {
-    }
-    if (excerpt.length > EXCERPT) excerpt = `${excerpt.slice(0, EXCERPT)}\u2026`;
-    await this.enqueue(sessionId, key, [
-      `DSH \u4F1A\u8BDD ${sessionId} \u672C\u8F6E\u7ED3\u675F\uFF1A${event.data?.reason?.kind ?? "unknown"}\u3002`,
-      ...excerpt ? ["\u56DE\u590D\u6458\u5F55\uFF1A", excerpt] : [],
-      "\u7528 dsh_read \u8BFB\u53D6\u5168\u6587\uFF0Cdsh_send \u7EE7\u7EED\u3002"
-    ]);
-  }
-  async enqueue(sessionId, key, lines) {
-    if (this.state.outbox.some((entry) => entry.key === key)) return;
-    const text2 = ["[orca-dsh-bridge]", ...lines, `(sessionId=${sessionId} key=${key})`].join("\n");
-    this.state.outbox.push({ key, sessionId, orcaSessionId: this.following(sessionId), text: text2, status: "queued", attempts: 0, retryAt: 0 });
-    const done = this.state.outbox.filter((entry) => entry.status !== "queued");
-    if (done.length > 200) this.state.outbox = this.state.outbox.filter((entry) => !done.slice(0, done.length - 200).includes(entry));
-    await this.save();
-  }
-  /** Send due callbacks one at a time; a failed send is retried with backoff. */
-  async deliver(now = Date.now()) {
-    if (this.delivering) return;
-    this.delivering = true;
-    try {
-      for (const entry of this.state.outbox) {
-        if (entry.status !== "queued" || entry.retryAt > now) continue;
-        try {
-          entry.requestId = await this.orca.send(entry.orcaSessionId, entry.text);
-          entry.status = "sent";
-          entry.sentAt = (/* @__PURE__ */ new Date()).toISOString();
-        } catch (error62) {
-          entry.attempts++;
-          entry.error = error62.message;
-          entry.retryAt = now + Math.min(entry.attempts, 12) * 5e3;
-          if (entry.attempts >= MAX_ATTEMPTS) entry.status = "failed";
-        }
-        await this.save();
-      }
-    } finally {
-      this.delivering = false;
-    }
-  }
-};
-
-// src/http.mjs
-import { createServer } from "node:http";
-import { timingSafeEqual } from "node:crypto";
-var envelope = external_exports.object({ method: external_exports.string().min(1).max(50), params: external_exports.record(external_exports.string(), external_exports.unknown()).default({}) }).strict();
-async function startHttp(token, handlers) {
-  const expected = Buffer.from(`Bearer ${token}`);
-  let host;
-  const server = createServer(async (req, res) => {
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    const reply = (status, body) => {
-      res.writeHead(status);
-      res.end(JSON.stringify(body));
-    };
-    const auth = Buffer.from(req.headers.authorization ?? "");
-    if (req.headers.host !== host || req.headers.origin !== void 0) return reply(403, { error: "\u6765\u6E90\u4E0D\u5141\u8BB8\u3002" });
-    if (req.method !== "POST" || req.url !== "/rpc") return reply(404, { error: "\u63A5\u53E3\u4E0D\u5B58\u5728\u3002" });
-    if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return reply(401, { error: "\u63A5\u5165\u51ED\u636E\u65E0\u6548\u3002" });
-    try {
-      const chunks = [];
-      let length = 0;
-      for await (const chunk of req) {
-        if ((length += chunk.length) > 128 * 1024) return reply(413, { error: "\u8BF7\u6C42\u8FC7\u5927\u3002" });
-        chunks.push(chunk);
-      }
-      const { method, params } = envelope.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      if (!Object.hasOwn(handlers, method)) return reply(404, { error: "\u672A\u63D0\u4F9B\u6B64\u64CD\u4F5C\u3002" });
-      reply(200, { result: await handlers[method](params) });
-    } catch (error62) {
-      reply(400, { error: error62.message, code: error62.code ?? "REQUEST_FAILED" });
-    }
-  });
-  server.requestTimeout = 3e4;
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  host = `127.0.0.1:${server.address().port}`;
-  return {
-    url: `http://${host}/rpc`,
-    close: () => {
-      server.closeAllConnections();
-      return new Promise((resolve) => server.close(resolve));
-    }
-  };
-}
-
 // src/host.mjs
 var name = "orca-dsh-bridge";
 var inject = ["typert", "connection", "typertGateway", "sessionController", "sessions", "agents", "permissionPresets", "llm"];
 var Config = Schema.object({
-  stateDirectory: Schema.string().default(join3(process.env.DSH_HOME || join3(homedir2(), ".dsh"), "orca-dsh-bridge")).description("\u6865\u63A5\u72B6\u6001\u4E0E\u672C\u673A\u8FDE\u63A5\u4FE1\u606F\u76EE\u5F55"),
+  hostLabel: Schema.string().default("").description("\u5BBF\u4E3B\u6807\u8BC6\uFF0C\u7528\u4E8E Orca bot \u5DE5\u5177\u540D\u548C\u56DE\u8C03\uFF1B\u7559\u7A7A\u53D6 DSH_HOME \u76EE\u5F55\u540D\uFF0C\u5982 mozi-desktop"),
+  stateDirectory: Schema.string().default(join3(dshHome(), "orca-dsh-bridge")).description("\u6865\u63A5\u72B6\u6001\u4E0E\u672C\u673A\u8FDE\u63A5\u4FE1\u606F\u76EE\u5F55"),
   orcaCli: Schema.string().default("orca").description("Orca CLI \u547D\u4EE4\u6216\u7EDD\u5BF9\u8DEF\u5F84")
 });
 var quote = (value) => /[\s"]/.test(value) ? JSON.stringify(value) : value;
 function mcpCommand(stateDirectory) {
-  const node2 = /^node(\.exe)?$/i.test(basename(process.execPath)) ? process.execPath : "node";
+  const node2 = /^node(\.exe)?$/i.test(basename2(process.execPath)) ? process.execPath : "node";
   const script = fileURLToPath(new URL("./mcp.mjs", import.meta.url));
   return [node2, script, "--state", stateDirectory].map(quote).join(" ");
 }
@@ -20398,16 +20408,18 @@ function apply(ctx, config2) {
     const dsh = createDsh(ctx);
     const orca = orcaCli(config2.orcaCli);
     const command = mcpCommand(dir);
+    const host = hostLabel(config2.hostLabel);
+    const tool = toolName(host);
     let lock, http, timer, offEvent;
     try {
       await mkdir(dir, { recursive: true, mode: 448 });
       lock = await acquireLock(lockPath);
       await lock.writeFile(String(process.pid));
-      const bridge = await new Bridge(dsh, orca, dir).init();
+      const bridge = await new Bridge(dsh, orca, dir, host).init();
       const deliver = () => bridge.deliver().catch((error62) => ctx.logger?.warn?.(`orca-dsh-bridge delivery: ${error62.message}`));
       const token = randomBytes(32).toString("base64url");
       http = await startHttp(token, {
-        health: () => ({ version: VERSION, desktopPid: process.pid }),
+        health: () => ({ version: VERSION, host, toolName: tool, desktopPid: process.pid }),
         catalog: () => dsh.catalog(),
         sessions: (params) => dsh.listSessions(listSchema.parse(params)),
         read: (params) => dsh.readSession(readSchema.parse(params)),
@@ -20420,7 +20432,7 @@ function apply(ctx, config2) {
       await atomicJson(endpoint, { url: http.url, token, pid: process.pid, version: VERSION });
       await dsh.watchInteractions((item) => bridge.decide(item), (item) => {
         void bridge.onHeld(item).then(deliver);
-      });
+      }).catch((error62) => ctx.logger?.warn?.(`orca-dsh-bridge: approvals stay in the desktop: ${error62.message}`));
       offEvent = ctx.on("session/event", (session, event) => {
         if (event.type === "turn/end" && bridge.following(session.id)) void bridge.onTurnEnd(session.id, event).then(deliver);
       }, { global: true });
@@ -20430,7 +20442,7 @@ function apply(ctx, config2) {
       const loadBots = async () => {
         try {
           const list = await orca.bots();
-          bots = { at: Date.now(), list: await Promise.all(list.map(async (bot) => ({ ...bot, registered: await orca.registered(bot.name) }))) };
+          bots = { at: Date.now(), list: await Promise.all(list.map(async (bot) => ({ ...bot, registered: await orca.registered(bot.name, tool) }))) };
         } catch (error62) {
           bots = { at: Date.now(), list: [], error: error62.message };
         }
@@ -20440,6 +20452,8 @@ function apply(ctx, config2) {
           if (Date.now() - bots.at > 3e4) await loadBots();
           return {
             version: VERSION,
+            host,
+            toolName: tool,
             command,
             bots: bots.list,
             ...bots.error ? { botsError: bots.error } : {},
@@ -20449,8 +20463,8 @@ function apply(ctx, config2) {
         },
         async action(request) {
           if (request.type === "unfollow") return bridge.unfollow(request.sessionId);
-          if (request.type === "register") await orca.register(request.bot, command);
-          else await orca.unregister(request.bot);
+          if (request.type === "register") await orca.register(request.bot, tool, command);
+          else await orca.unregister(request.bot, tool);
           await loadBots();
           return { ok: true };
         }

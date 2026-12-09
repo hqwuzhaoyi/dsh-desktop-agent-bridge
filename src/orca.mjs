@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
-import { TOOL_NAME } from './protocol.mjs';
 
 // GUI apps on macOS do not inherit the login shell PATH; add the usual CLI locations.
 const searchPath = [process.env.PATH, '/usr/local/bin', '/opt/homebrew/bin', join(homedir(), '.local/bin')]
@@ -34,10 +33,10 @@ export function orcaCli(cli = 'orca', run = promisify(execFile)) {
     async bots() {
       return (await command(['bot', 'list'])).bots.map(({ name, specialty }) => ({ name, specialty }));
     },
-    async registered(bot) {
-      return (await command(['bot', 'tools', '--bot', bot])).own.some(tool => tool.name === TOOL_NAME);
+    async registered(bot, name) {
+      return (await command(['bot', 'tools', '--bot', bot])).own.some(tool => tool.name === name);
     },
-    register(bot, line) { return command(['bot', 'tools', 'add', line, '--name', TOOL_NAME, '--bot', bot]); },
-    unregister(bot) { return command(['bot', 'tools', 'rm', TOOL_NAME, '--bot', bot]); },
+    register(bot, name, line) { return command(['bot', 'tools', 'add', line, '--name', name, '--bot', bot]); },
+    unregister(bot, name) { return command(['bot', 'tools', 'rm', name, '--bot', bot]); },
   };
 }

@@ -36704,6 +36704,8 @@ var actionSchema = external_exports.discriminatedUnion("type", [
 ]);
 var snapshotSchema = external_exports.object({
   version: external_exports.string(),
+  host: external_exports.string(),
+  toolName: external_exports.string(),
   command: external_exports.string(),
   bots: external_exports.array(external_exports.object({ name: external_exports.string(), registered: external_exports.boolean() }).passthrough()),
   botsError: external_exports.string().optional(),

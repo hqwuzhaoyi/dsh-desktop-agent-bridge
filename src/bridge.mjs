@@ -1,11 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, join } from 'node:path';
 
 export async function atomicJson(file, value) {
   const temp = `${file}.${randomUUID()}.tmp`;
   await writeFile(temp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
   await rename(temp, file);
+}
+
+export const dshHome = () => process.env.DSH_HOME || join(homedir(), '.dsh');
+
+/** `hostLabel`, else the DSH_HOME folder name: ~/.mozi-desktop -> mozi-desktop, ~/.dsh -> dsh. */
+export function hostLabel(configured, home = dshHome()) {
+  const label = (configured || basename(home)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return label || 'dsh';
 }
 
 function fail(message, code) {
@@ -21,7 +30,8 @@ const MAX_ATTEMPTS = 20;
  * to its Orca chat; delivery is at-least-once and each message carries a dedup key.
  */
 export class Bridge {
-  constructor(dsh, orca, directory) {
+  constructor(dsh, orca, directory, host = 'dsh') {
+    this.host = host;
     this.dsh = dsh;
     this.orca = orca;
     this.file = join(directory, 'state.json');
@@ -142,7 +152,7 @@ export class Bridge {
 
   async enqueue(sessionId, key, lines) {
     if (this.state.outbox.some(entry => entry.key === key)) return;
-    const text = ['[orca-dsh-bridge]', ...lines, `(sessionId=${sessionId} key=${key})`].join('\n');
+    const text = [`[orca-dsh-bridge ${this.host}]`, ...lines, `(host=${this.host} sessionId=${sessionId} key=${key})`].join('\n');
     this.state.outbox.push({ key, sessionId, orcaSessionId: this.following(sessionId), text, status: 'queued', attempts: 0, retryAt: 0 });
     const done = this.state.outbox.filter(entry => entry.status !== 'queued');
     if (done.length > 200) this.state.outbox = this.state.outbox.filter(entry => !done.slice(0, done.length - 200).includes(entry));
