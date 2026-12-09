@@ -1,13 +1,24 @@
 {
-  "name": "dsh-agent-collaboration",
-  "version": "0.1.1",
+  "name": "orca-dsh-bridge",
+  "version": "0.2.0",
   "private": true,
-  "description": "Local agent collaboration inside the existing DeepSeek Harness desktop.",
+  "description": "Bridge between Orca bots and the DSH desktop: Orca drives DSH sessions over MCP, DSH calls back through the Orca CLI.",
   "license": "MIT",
-  "keywords": ["dsh", "deepseek-harness", "mcp", "multi-agent", "desktop"],
-  "repository": {"type": "git", "url": "https://github.com/WaldInsel/dsh-desktop-agent-bridge.git"},
-  "homepage": "https://github.com/WaldInsel/dsh-desktop-agent-bridge#readme",
-  "bugs": {"url": "https://github.com/WaldInsel/dsh-desktop-agent-bridge/issues"},
+  "keywords": [
+    "orca",
+    "dsh",
+    "deepseek-harness",
+    "mcp",
+    "bridge"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hqwuzhaoyi/orca-dsh-bridge.git"
+  },
+  "homepage": "https://github.com/hqwuzhaoyi/orca-dsh-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/hqwuzhaoyi/orca-dsh-bridge/issues"
+  },
   "type": "module",
   "main": "./dist/host.mjs",
   "exports": {
@@ -16,12 +27,22 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "dsh-collaboration-mcp": "./dist/mcp.mjs",
-    "dsh-collaboration-remote-mcp": "./dist/remote-mcp.mjs"
+    "orca-dsh-bridge-mcp": "./dist/mcp.mjs"
   },
-  "files": ["dist", "scripts/install-local.mjs", "scripts/install-support.mjs", "scripts/update-local.mjs", "scripts/uninstall-local.mjs", "cordis.patch.yml", "README.md", "docs", "LICENSE", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md"],
+  "files": [
+    "dist",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md"
+  ],
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "inject": [
@@ -43,5 +64,8 @@
     "esbuild": "^0.25.0",
     "zod": "^4.4.3"
   },
-  "engines": { "node": ">=22", "dsh": "0.2.1-rc.2 || 0.2.2-rc.5" }
+  "engines": {
+    "node": ">=22",
+    "dsh": "0.2.2-rc.5"
+  }
 }

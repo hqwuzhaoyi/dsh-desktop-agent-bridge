@@ -1,48 +1,43 @@
 import { execFile } from 'node:child_process';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
+import { TOOL_NAME } from './protocol.mjs';
 
-const exec = promisify(execFile);
-export function localOrca(cli = 'orca') {
+// GUI apps on macOS do not inherit the login shell PATH; add the usual CLI locations.
+const searchPath = [process.env.PATH, '/usr/local/bin', '/opt/homebrew/bin', join(homedir(), '.local/bin')]
+  .filter(Boolean).join(delimiter);
+
+export function orcaCli(cli = 'orca', run = promisify(execFile)) {
   async function command(args) {
     let stdout;
-    try { ({ stdout } = await exec(cli, ['agent', ...args, '--environment', 'local', '--json'], { timeout: 12000, maxBuffer: 256 * 1024 })); }
-    catch (error) {
+    try {
+      ({ stdout } = await run(cli, [...args, '--json'], {
+        timeout: 15000, maxBuffer: 1024 * 1024, env: { ...process.env, PATH: searchPath },
+      }));
+    } catch (error) {
       if (!error.stdout) throw error;
       stdout = error.stdout;
     }
     const reply = JSON.parse(stdout);
-    if (!reply.ok) throw new Error('Orca 拒绝本机投递或回执查询。');
+    if (!reply.ok) throw new Error(reply.error?.message ?? `orca ${args.slice(0, 2).join(' ')} 失败`);
     return reply.result;
   }
   return {
-    async send(target, payload) {
-      const result = await command(['send', `orca_session_id:${target}`, JSON.stringify(payload)]);
-      const receipt = result.receipt;
-      if (result.status !== 'accepted' || receipt?.orcaSessionId !== target || !receipt.requestId) throw new Error('Orca 未确认目标对话。');
-      return receipt.requestId;
+    /** Queue text in an Orca chat; it wakes the chat's agent as a new turn. */
+    async send(orcaSessionId, text) {
+      const result = await command(['agent', 'send', `orca_session_id:${orcaSessionId}`, text, '--environment', 'local']);
+      const requestId = result.receipt?.requestId ?? result.requestId;
+      if (result.status !== 'accepted' || !requestId) throw new Error('Orca 未接收回调消息。');
+      return requestId;
     },
-    async receipt(target, requestId) {
-      const result = await command(['wait', requestId, '--timeout', '1']);
-      if (result.requestId !== requestId || result.orcaSessionId !== target) return 'unproven';
-      if (result.status === 'done') return result.outcome === 'success' ? 'delivered' : 'failed';
-      return result.status === 'timed_out' ? 'accepted' : 'unproven';
+    async bots() {
+      return (await command(['bot', 'list'])).bots.map(({ name, specialty }) => ({ name, specialty }));
     },
+    async registered(bot) {
+      return (await command(['bot', 'tools', '--bot', bot])).own.some(tool => tool.name === TOOL_NAME);
+    },
+    register(bot, line) { return command(['bot', 'tools', 'add', line, '--name', TOOL_NAME, '--bot', bot]); },
+    unregister(bot) { return command(['bot', 'tools', 'rm', TOOL_NAME, '--bot', bot]); },
   };
-}
-
-// Bound a notification to the exact admitted input. A newer user input or turn
-// must never supply this run's questions, final text, or ending reason.
-export function admittedTurn(run, events) {
-  const index = events.findIndex(e => e.type === 'user/message' && (e.data.id === run.messageId || e.data.source?.rpcId === run.messageId));
-  if (index < 0) return;
-  const turn = [];
-  let started = events.slice(0, index).findLast(e => e.type === 'turn/start' || e.type === 'turn/end')?.type === 'turn/start';
-  for (const event of events.slice(index + 1)) {
-    const newInput = event.type === 'user/message' && ['user', 'dsh-collaboration', 'retry'].includes(event.data.source?.kind);
-    if (newInput || (started && event.type === 'turn/start')) return;
-    if (event.type === 'turn/start') started = true;
-    turn.push(event);
-    if (event.type === 'turn/end') break;
-  }
-  return turn;
 }
