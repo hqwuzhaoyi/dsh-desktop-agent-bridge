@@ -206,8 +206,9 @@ function createDsh(ctx) {
     state.submit = submit;
     const frames = await ctx.typertGateway.wireStream.open("$events", { args: {} }, void 0, state.peer, state.abort.signal);
     state.iterator = frames[Symbol.asyncIterator]();
-    const ready = await state.iterator.next();
-    if (ready.done || ready.value?.type !== "ready" || !ready.value.clientId) fail("The native interaction stream returned no ready frame.");
+    const deadline = setTimeout(() => state.abort.abort(), 5e3);
+    const ready = await state.iterator.next().finally(() => clearTimeout(deadline));
+    if (state.abort.signal.aborted || ready.done || ready.value?.type !== "ready" || !ready.value.clientId) fail("The native interaction stream returned no ready frame.");
     state.clientId = ready.value.clientId;
     state.loop = (async () => {
       try {
@@ -20420,7 +20421,7 @@ function apply(ctx, config2) {
       await atomicJson(endpoint, { url: http.url, token, pid: process.pid, version: VERSION });
       await dsh.watchInteractions((item) => bridge.decide(item), (item) => {
         void bridge.onHeld(item).then(deliver);
-      });
+      }).catch((error62) => ctx.logger?.warn?.(`orca-dsh-bridge: approvals stay in the desktop: ${error62.message}`));
       offEvent = ctx.on("session/event", (session, event) => {
         if (event.type === "turn/end" && bridge.following(session.id)) void bridge.onTurnEnd(session.id, event).then(deliver);
       }, { global: true });
