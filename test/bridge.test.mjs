@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Bridge } from '../src/bridge.mjs';
+import { Bridge, hostLabel } from '../src/bridge.mjs';
 
 const ORCA = '3540ecf3-47c3-4876-b825-81bf5d6b3595';
 
@@ -33,7 +33,7 @@ async function withBridge(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'odb-'));
   try {
     const f = fakes();
-    const bridge = await new Bridge(f.dsh, f.orca, dir).init();
+    const bridge = await new Bridge(f.dsh, f.orca, dir, 'mozi-desktop').init();
     await fn({ bridge, dir, ...f });
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
@@ -106,7 +106,8 @@ test('turn end calls back once with the last reply, retrying until Orca accepts'
   assert.equal(sent[0].target, ORCA);
   assert.match(sent[0].text, /本轮结束：completed/);
   assert.match(sent[0].text, /最终答复/);
-  assert.match(sent[0].text, /key=s1:turn:9/);
+  assert.match(sent[0].text, /^\[orca-dsh-bridge mozi-desktop\]/);
+  assert.match(sent[0].text, /host=mozi-desktop sessionId=s1 key=s1:turn:9/);
 }));
 
 test('held approvals and questions call back with their interaction id', () => withBridge(async ({ bridge, sent }) => {
@@ -119,3 +120,10 @@ test('held approvals and questions call back with their interaction id', () => w
   assert.match(sent[0].text, /interactionId=i1/);
   assert.match(sent[1].text, /\[q\] 查日志还是配置？（选项：日志 \/ 配置）/);
 }));
+
+test('host label comes from hostLabel, else the DSH_HOME folder name', () => {
+  assert.equal(hostLabel('', '/Users/me/.mozi-desktop'), 'mozi-desktop');
+  assert.equal(hostLabel('', '/Users/me/.dsh'), 'dsh');
+  assert.equal(hostLabel('Buddy Web', '/Users/me/.dsh'), 'buddy-web');
+  assert.equal(hostLabel('', '/'), 'dsh');
+});

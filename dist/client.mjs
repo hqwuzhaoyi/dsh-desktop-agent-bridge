@@ -19811,6 +19811,8 @@ var actionSchema = external_exports.discriminatedUnion("type", [
 ]);
 var snapshotSchema = external_exports.object({
   version: external_exports.string(),
+  host: external_exports.string(),
+  toolName: external_exports.string(),
   command: external_exports.string(),
   bots: external_exports.array(external_exports.object({ name: external_exports.string(), registered: external_exports.boolean() }).passthrough()),
   botsError: external_exports.string().optional(),
@@ -19896,9 +19898,13 @@ function Settings({ remote, back }) {
     data && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u6CE8\u518C\u5230 Orca bot" }),
       /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-        "\u6CE8\u518C\u4F1A\u6267\u884C ",
+        "\u672C\u5BBF\u4E3B\uFF1A",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: data.host }),
+        "\u3002\u6CE8\u518C\u4F1A\u6267\u884C ",
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: "orca bot tools add" }),
-        "\uFF0C\u628A\u4E0B\u9762\u7684\u547D\u4EE4\u52A0\u4E3A\u8BE5 bot \u7684 MCP \u5DE5\u5177\u3002"
+        "\uFF0C\u628A\u4E0B\u9762\u7684\u547D\u4EE4\u4EE5 ",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: data.toolName }),
+        " \u52A0\u4E3A\u8BE5 bot \u7684 MCP \u5DE5\u5177\uFF1B\u540C\u4E00\u4E2A bot \u53EF\u4EE5\u540C\u65F6\u6CE8\u518C\u591A\u4E2A\u5BBF\u4E3B\u3002"
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: data.command }) }),
       data.botsError && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { className: "err", children: [
@@ -19909,10 +19915,10 @@ function Settings({ remote, back }) {
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "grow", title: bot.specialty, children: bot.name }),
         bot.registered ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "ok", children: "\u5DF2\u6CE8\u518C" }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: busy, onClick: () => act({ type: "unregister", bot: bot.name }, `\u4ECE ${bot.name} \u79FB\u9664 orca-dsh-bridge\uFF1F`), children: "\u79FB\u9664" })
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: busy, onClick: () => act({ type: "unregister", bot: bot.name }, `\u4ECE ${bot.name} \u79FB\u9664 ${data.toolName}\uFF1F`), children: "\u79FB\u9664" })
         ] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: busy, onClick: () => act(
           { type: "register", bot: bot.name },
-          `\u5C06 orca-dsh-bridge \u6CE8\u518C\u4E3A ${bot.name} \u7684 MCP \u5DE5\u5177\uFF1F
+          `\u5C06 ${data.toolName} \u6CE8\u518C\u4E3A ${bot.name} \u7684 MCP \u5DE5\u5177\uFF1F
 
 ${data.command}`
         ), children: "\u6CE8\u518C" })

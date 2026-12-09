@@ -19,15 +19,20 @@ Orca bot 对话 ──(stdio MCP: dsh_*)──▶ 插件 ──▶ DSH 原生会
    https://github.com/hqwuzhaoyi/orca-dsh-bridge
    ```
 
-2. 点侧栏底部的 **Orca ↔ DSH Bridge** 图标，在 bot 列表里对要用的 bot 点 **注册**。插件会执行 `orca bot tools add`，把本插件的 stdio MCP 加为这个 bot 的工具。
+2. 点侧栏底部的 **Orca ↔ DSH Bridge** 图标，在 bot 列表里对要用的 bot 点 **注册**。插件会执行 `orca bot tools add`，把本插件的 stdio MCP 以 `orca-dsh-bridge-<宿主标识>` 加为这个 bot 的工具。
 3. 在该 bot 的对话里让它调用 `dsh_health`，返回版本号就说明连通了。
 
-不需要其他配置。插件设置只有两项，一般保持默认：
+不需要其他配置。插件设置只有三项，一般保持默认：
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
+| `hostLabel` | 空：取 `DSH_HOME` 目录名 | 宿主标识，决定 bot 工具名并写在回调里。Mozi 默认 `mozi-desktop`，AI Buddy 默认 `dsh` |
 | `stateDirectory` | `$DSH_HOME/orca-dsh-bridge` | 跟随关系、回调队列和本机连接信息 |
 | `orcaCli` | `orca` | 自动补上 `/usr/local/bin`、`/opt/homebrew/bin`、`~/.local/bin` 再查找 |
+
+### 两个宿主
+
+Mozi 和 AI Buddy 可以都装插件，并注册给同一个 bot。两边的状态目录、会话和工具名都不同（如 `orca-dsh-bridge-mozi-desktop` 和 `orca-dsh-bridge-dsh`），回调消息开头写明宿主，`dsh_health` 也返回 `host`，bot 据此选用对应的那组工具。想用好记的名字，分别在两个宿主的插件设置里填 `hostLabel`，如 `mozi` 和 `buddy`。
 
 ## MCP 工具
 
@@ -59,7 +64,7 @@ DSH 原生只有“允许一次”，`always` 由插件按“会话 + 工具名�
 
 ### 回调消息
 
-回调是一条发到原 Orca 对话的文本，会唤醒 bot 开始新一轮。消息以 `[orca-dsh-bridge]` 开头，末尾带 `key=<会话>:turn:<seq>` 或 `key=<会话>:ask:<id>`。投递至少一次：Orca 暂时不可达时按退避重试，最多 20 次，所以 bot 可能偶尔收到同一个 key 两次，按 key 去重即可。
+回调是一条发到原 Orca 对话的文本，会唤醒 bot 开始新一轮。消息以 `[orca-dsh-bridge <宿主标识>]` 开头，末尾带 `host=<宿主标识>` 和 `key=<会话>:turn:<seq>` 或 `key=<会话>:ask:<id>`。投递至少一次：Orca 暂时不可达时按退避重试，最多 20 次，所以 bot 可能偶尔收到同一个 key 两次，按 key 去重即可。
 
 回调地址来自 bot 启动 MCP 时继承的 `ORCA_AGENT_SESSION_ID`，不需要手填。
 

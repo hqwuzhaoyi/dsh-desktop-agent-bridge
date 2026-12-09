@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
@@ -7,14 +6,15 @@ import Schema from '@deepseek-ai/schemastery';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { createDsh } from './dsh.mjs';
 import { orcaCli } from './orca.mjs';
-import { Bridge, atomicJson } from './bridge.mjs';
+import { Bridge, atomicJson, dshHome, hostLabel } from './bridge.mjs';
 import { startHttp } from './http.mjs';
-import { VERSION, hostManifest, actionSchema, answerSchema, listSchema, readSchema, sendSchema, sessionSchema } from './protocol.mjs';
+import { VERSION, toolName, hostManifest, actionSchema, answerSchema, listSchema, readSchema, sendSchema, sessionSchema } from './protocol.mjs';
 
 export const name = 'orca-dsh-bridge';
 export const inject = ['typert', 'connection', 'typertGateway', 'sessionController', 'sessions', 'agents', 'permissionPresets', 'llm'];
 export const Config = Schema.object({
-  stateDirectory: Schema.string().default(join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'orca-dsh-bridge')).description('桥接状态与本机连接信息目录'),
+  hostLabel: Schema.string().default('').description('宿主标识，用于 Orca bot 工具名和回调；留空取 DSH_HOME 目录名，如 mozi-desktop'),
+  stateDirectory: Schema.string().default(join(dshHome(), 'orca-dsh-bridge')).description('桥接状态与本机连接信息目录'),
   orcaCli: Schema.string().default('orca').description('Orca CLI 命令或绝对路径'),
 });
 
@@ -58,17 +58,19 @@ export function apply(ctx, config) {
     const dsh = createDsh(ctx);
     const orca = orcaCli(config.orcaCli);
     const command = mcpCommand(dir);
+    const host = hostLabel(config.hostLabel);
+    const tool = toolName(host);
     let lock, http, timer, offEvent;
     try {
       await mkdir(dir, { recursive: true, mode: 0o700 });
       lock = await acquireLock(lockPath);
       await lock.writeFile(String(process.pid));
-      const bridge = await new Bridge(dsh, orca, dir).init();
+      const bridge = await new Bridge(dsh, orca, dir, host).init();
       const deliver = () => bridge.deliver().catch(error => ctx.logger?.warn?.(`orca-dsh-bridge delivery: ${error.message}`));
 
       const token = randomBytes(32).toString('base64url');
       http = await startHttp(token, {
-        health: () => ({ version: VERSION, desktopPid: process.pid }),
+        health: () => ({ version: VERSION, host, toolName: tool, desktopPid: process.pid }),
         catalog: () => dsh.catalog(),
         sessions: params => dsh.listSessions(listSchema.parse(params)),
         read: params => dsh.readSession(readSchema.parse(params)),
@@ -93,22 +95,22 @@ export function apply(ctx, config) {
       const loadBots = async () => {
         try {
           const list = await orca.bots();
-          bots = { at: Date.now(), list: await Promise.all(list.map(async bot => ({ ...bot, registered: await orca.registered(bot.name) }))) };
+          bots = { at: Date.now(), list: await Promise.all(list.map(async bot => ({ ...bot, registered: await orca.registered(bot.name, tool) }))) };
         } catch (error) { bots = { at: Date.now(), list: [], error: error.message }; }
       };
       resolveReady({
         async snapshot() {
           if (Date.now() - bots.at > 30000) await loadBots();
           return {
-            version: VERSION, command, bots: bots.list, ...(bots.error ? { botsError: bots.error } : {}),
+            version: VERSION, host, toolName: tool, command, bots: bots.list, ...(bots.error ? { botsError: bots.error } : {}),
             follows: Object.entries(bridge.state.follows).map(([sessionId, f]) => ({ sessionId, ...f })),
             outbox: bridge.state.outbox.slice(-20).map(({ text, ...entry }) => entry),
           };
         },
         async action(request) {
           if (request.type === 'unfollow') return bridge.unfollow(request.sessionId);
-          if (request.type === 'register') await orca.register(request.bot, command);
-          else await orca.unregister(request.bot);
+          if (request.type === 'register') await orca.register(request.bot, tool, command);
+          else await orca.unregister(request.bot, tool);
           await loadBots();
           return { ok: true };
         },

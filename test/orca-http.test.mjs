@@ -35,14 +35,14 @@ test('register and inspect bot tools by name', async () => {
   ]);
   const orca = orcaCli('orca', run);
   assert.deepEqual(await orca.bots(), [{ name: '执政官', specialty: 'lead' }]);
-  assert.equal(await orca.registered('执政官'), true);
-  await orca.register('执政官', 'node /p/mcp.mjs --state /s');
-  await orca.unregister('执政官');
+  assert.equal(await orca.registered('执政官', 'orca-dsh-bridge-mozi'), false);
+  await orca.register('执政官', 'orca-dsh-bridge-mozi', 'node /p/mcp.mjs --state /s');
+  await orca.unregister('执政官', 'orca-dsh-bridge-mozi');
   assert.deepEqual(calls.map(c => c.args), [
     ['bot', 'list', '--json'],
     ['bot', 'tools', '--bot', '执政官', '--json'],
-    ['bot', 'tools', 'add', 'node /p/mcp.mjs --state /s', '--name', 'orca-dsh-bridge', '--bot', '执政官', '--json'],
-    ['bot', 'tools', 'rm', 'orca-dsh-bridge', '--bot', '执政官', '--json'],
+    ['bot', 'tools', 'add', 'node /p/mcp.mjs --state /s', '--name', 'orca-dsh-bridge-mozi', '--bot', '执政官', '--json'],
+    ['bot', 'tools', 'rm', 'orca-dsh-bridge-mozi', '--bot', '执政官', '--json'],
   ]);
 });
 

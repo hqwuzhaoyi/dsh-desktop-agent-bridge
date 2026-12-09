@@ -1,5 +1,10 @@
 # 更新记录
 
+## Unreleased
+
+- 新增宿主标识 `hostLabel`，默认取 `DSH_HOME` 目录名。bot 工具名改为 `orca-dsh-bridge-<宿主标识>`，回调和 `dsh_health` 带上宿主，同一个 bot 可同时注册 Mozi 和 AI Buddy。按旧名 `orca-dsh-bridge` 注册过的 bot 需在面板重新注册，并用 `orca bot tools rm orca-dsh-bridge` 移除旧项。
+- 重新构建 `dist/host.mjs`，补上原生交互流超时修复。
+
 ## 0.2.0 — 重新设计为 Orca ↔ DSH Bridge
 
 - 仓库和包名改为 `orca-dsh-bridge`，插件 ID 同名；不兼容 0.1.x 的状态、连接文件和工具名。

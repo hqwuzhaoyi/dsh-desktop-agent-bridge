@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 export const PACKAGE_NAME = 'orca-dsh-bridge';
 export const VERSION = '0.2.0';
-export const TOOL_NAME = 'orca-dsh-bridge';
+/** The Orca bot tool name for one host, so a bot can hold several DSH hosts. */
+export const toolName = label => `orca-dsh-bridge-${label}`;
 const id = z.string().min(1).max(200);
 
 export const listSchema = z.object({
@@ -58,6 +59,8 @@ export const actionSchema = z.discriminatedUnion('type', [
 ]);
 const snapshotSchema = z.object({
   version: z.string(),
+  host: z.string(),
+  toolName: z.string(),
   command: z.string(),
   bots: z.array(z.object({ name: z.string(), registered: z.boolean() }).passthrough()),
   botsError: z.string().optional(),
