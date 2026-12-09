@@ -19,14 +19,14 @@ Orca bot 对话 ──(stdio MCP: dsh_*)──▶ 插件 ──▶ DSH 原生会
    https://github.com/hqwuzhaoyi/orca-dsh-bridge
    ```
 
-2. 点侧栏底部的 **Orca ↔ DSH Bridge** 图标，在 bot 列表里对要用的 bot 点 **注册**。插件会执行 `orca bot tools add`，把本插件的 stdio MCP 以 `orca-dsh-bridge-<宿主标识>` 加为这个 bot 的工具。
+2. 在侧栏 **插件** 中打开 `orca-dsh-bridge`，进入 `orca-dsh-bridge` 这一行的 **配置** 页。在 **Orca bot** 列表里对要用的 bot 点 **注册**，确认后插件执行 `orca bot tools add`，把本插件的 stdio MCP 以 `orca-dsh-bridge-<宿主标识>` 加为这个 bot 的工具。
 3. 在该 bot 的对话里让它调用 `dsh_health`，返回版本号就说明连通了。
 
-不需要其他配置。插件设置只有三项，一般保持默认：
+不需要其他配置。同一个配置页上方是插件设置，用 DSH 官方的设置表单编辑，点 **保存** 后生效。三项一般保持默认：
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `hostLabel` | 空：取 `DSH_HOME` 目录名 | 宿主标识，决定 bot 工具名并写在回调里。Mozi 默认 `mozi-desktop`，AI Buddy 默认 `dsh` |
+| `hostLabel` | 空：取 `DSH_HOME` 目录名 | 宿主标识，决定 bot 工具名并写在回调里。Mozi 默认 `mozi-desktop`，AI Buddy 默认 `dsh`。改名后，本宿主注册过的 bot 会自动换成新工具名 |
 | `stateDirectory` | `$DSH_HOME/orca-dsh-bridge` | 跟随关系、回调队列和本机连接信息 |
 | `orcaCli` | `orca` | 自动补上 `/usr/local/bin`、`/opt/homebrew/bin`、`~/.local/bin` 再查找 |
 
@@ -88,6 +88,6 @@ npm run check   # 单元测试、构建、stdio MCP 冒烟、发布检查
 | `src/orca.mjs` | Orca CLI：`agent send`、`bot list`、`bot tools add/rm` |
 | `src/host.mjs` | 插件生命周期、本机 RPC、设置面板服务 |
 | `src/mcp.mjs` / `src/mcp-server.mjs` | stdio MCP 工具 |
-| `src/client.jsx` | 设置面板：注册 bot、跟随列表、最近回调 |
+| `src/client.jsx` | 插件页的配置页（`plugins.row.config`）：官方 `SettingsForm` 配置表单、注册 bot、跟随列表、最近回调 |
 
 本项目 fork 自 [WaldInsel/dsh-desktop-agent-bridge](https://github.com/WaldInsel/dsh-desktop-agent-bridge)，与 DeepSeek AI 和 Orca 无隶属关系。[第三方声明](THIRD_PARTY_NOTICES.md) · [MIT 许可证](LICENSE)

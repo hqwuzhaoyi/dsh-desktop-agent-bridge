@@ -36,7 +36,7 @@ runInNewContext(await readFile('dist/client.mjs', 'utf8'), {
 });
 assert.equal(loaded.id, 'orca-dsh-bridge');
 const client = loaded.factory(name => {
-  assert(['react', 'react/jsx-runtime'].includes(name), `Unexpected client dependency: ${name}`);
+  assert(['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'].includes(name), `Unexpected client dependency: ${name}`);
   return {};
 });
 assert.equal(typeof client.apply, 'function');

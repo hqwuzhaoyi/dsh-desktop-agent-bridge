@@ -110,6 +110,31 @@ export class Bridge {
     return { following: null };
   }
 
+  // ---- Orca bot registration ----
+
+  /** Remember which bots this host registered, so a rename can move them. */
+  async recordRegistration(bot, registered) {
+    const bots = new Set(this.state.registration?.bots);
+    if (registered) bots.add(bot); else bots.delete(bot);
+    this.state.registration = { ...this.state.registration, bots: [...bots] };
+    await this.save();
+  }
+
+  /** After the tool name or command changes, re-register the bots registered under the old ones. */
+  async migrateRegistrations(orca, toolName, command, warn = () => {}) {
+    const previous = this.state.registration ?? { bots: [] };
+    const moved = [];
+    if (previous.toolName && (previous.toolName !== toolName || previous.command !== command)) {
+      for (const bot of previous.bots ?? []) {
+        try { await orca.unregister(bot, previous.toolName); } catch (error) { warn(`${bot}: ${error.message}`); }
+        try { await orca.register(bot, toolName, command); moved.push(bot); } catch (error) { warn(`${bot}: ${error.message}`); }
+      }
+    } else moved.push(...previous.bots ?? []);
+    this.state.registration = { toolName, command, bots: moved };
+    await this.save();
+    return moved;
+  }
+
   // ---- DSH -> Orca ----
 
   allowsAlways(sessionId, toolName) {
