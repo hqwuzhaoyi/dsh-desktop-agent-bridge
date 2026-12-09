@@ -4,6 +4,7 @@ import { unlink, open, mkdir } from 'node:fs/promises';
 import Schema from '@deepseek-ai/schemastery';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { createHostAdapter } from './host-adapter.mjs';
+import { localOrca } from './orca.mjs';
 import { Broker, atomicJson } from './broker.mjs';
 import { startHttp } from './http.mjs';
 import { VERSION, hostManifest } from './protocol.mjs';
@@ -11,7 +12,8 @@ import { VERSION, hostManifest } from './protocol.mjs';
 export const name = 'agent-collaboration';
 export const inject = ['typert', 'connection', 'typertGateway', 'sessionController', 'sessions', 'agents', 'permissionPresets', 'llm'];
 export const Config = Schema.object({
-  stateDirectory: Schema.string().default(join(homedir(), '.dsh', 'agent-collaboration')).description('协作数据与本机接入凭据目录'),
+  stateDirectory: Schema.string().default(join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'agent-collaboration')).description('协作数据与本机接入凭据目录'),
+  orcaCli: Schema.string().default('orca').description('用于已绑定对话的本机 Orca CLI 命令或绝对路径'),
   initialWorkspace: Schema.string().default('').description('首次初始化时创建并授权给 Codex 的工作区；留空则在协作设置中配置'),
 });
 class CollaborationService extends TypertRemoteService {
@@ -31,7 +33,7 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.typert.register(hostManifest), 'agent-collaboration.remote');
   ctx.effect(async function* () {
     const adapter = createHostAdapter(ctx);
-    let broker, http, timer, lock;
+    let broker, http, timer, lock, offEvent;
     const endpoint = join(config.stateDirectory, 'endpoint.json');
     const lockPath = join(config.stateDirectory, 'host.lock');
     try {
@@ -49,7 +51,7 @@ export function apply(ctx, config) {
         lock = await open(lockPath, 'wx');
       }
       await lock.writeFile(String(process.pid));
-      broker = await new Broker(adapter, config.stateDirectory).init();
+      broker = await new Broker(adapter, config.stateDirectory, localOrca(config.orcaCli)).init();
       if (config.initialWorkspace && broker.state.clients.length === 0) {
         await adapter.createWorkspace(config.initialWorkspace);
         const catalog = await adapter.catalog();
@@ -67,9 +69,22 @@ export function apply(ctx, config) {
       http = await startHttp(broker);
       await atomicJson(endpoint, { url: http.url, pid: process.pid, version: VERSION, startedAt: new Date().toISOString() });
       resolveReady(broker);
-      timer = setInterval(() => broker.refresh().catch(error => {
-        ctx.logger?.warn?.(`协作状态同步失败: ${error.message}`);
-      }), 1500);
+      let syncing = false;
+      const sync = async sessionId => {
+        if (syncing || broker.stopping) return;
+        syncing = true;
+        try { await broker.refresh(sessionId); await broker.deliver(); }
+        catch (error) { ctx.logger?.warn?.(`协作状态同步失败: ${error.message}`); }
+        finally { syncing = false; }
+      };
+      const changed = sessionId => {
+        if (broker.state.runs.some(r => r.sessionId === sessionId && r.orcaSessionId && !r.finishedAt)) void sync(sessionId);
+      };
+      adapter.onInteractionChanged(changed);
+      offEvent = ctx.on('session/event', (session, event) => {
+        if (event.type === 'turn/end') changed(session.id);
+      }, { global: true });
+      timer = setInterval(sync, 1500);
       timer.unref?.();
     } catch (error) {
       rejectReady(error);
@@ -82,6 +97,7 @@ export function apply(ctx, config) {
     }
     yield async () => {
       clearInterval(timer);
+      offEvent?.();
       await broker.close();
       await http.close();
       await adapter.dispose?.();

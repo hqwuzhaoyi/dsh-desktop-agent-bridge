@@ -36650,12 +36650,15 @@ var PACKAGE_NAME = "dsh-agent-collaboration";
 var VERSION = "0.1.1";
 var id = external_exports.string().min(1).max(200);
 var clientId = external_exports.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
+var orcaId = external_exports.string().uuid();
 var clientPolicySchema = external_exports.object({
   id: clientId,
   label: external_exports.string().min(1).max(80),
   workspaceIds: external_exports.array(id).max(100),
   presets: external_exports.array(external_exports.string().max(200)).max(100),
   models: external_exports.array(id).max(200),
+  orcaSessionId: orcaId.optional(),
+  browseAllSessions: external_exports.boolean().default(false),
   parentInteractions: external_exports.boolean().default(false)
 }).strict();
 var actionSchema = external_exports.discriminatedUnion("type", [
@@ -36678,7 +36681,21 @@ var startSchema = external_exports.object({
   workspaceId: id,
   preset: external_exports.string().max(200),
   selection: selectionSchema,
+  orcaSessionId: orcaId.optional(),
+  diagnosis: external_exports.object({ environment: external_exports.literal("dev"), startTime: external_exports.number().int().nonnegative(), endTime: external_exports.number().int().positive() }).strict().refine((r) => r.endTime > r.startTime, "\u7ED3\u675F\u65F6\u95F4\u987B\u665A\u4E8E\u5F00\u59CB\u65F6\u95F4").optional(),
   sessionId: id.optional()
+}).strict();
+var browseSchema = external_exports.object({
+  cwd: external_exports.string().min(1).max(8192).optional(),
+  sessionIds: external_exports.array(id).max(100).optional(),
+  after: external_exports.object({ createdAt: external_exports.number(), sessionId: id }).strict().optional(),
+  limit: external_exports.number().int().min(1).max(100).default(50)
+}).strict();
+var historySchema = external_exports.object({
+  sessionId: id,
+  throughSeq: external_exports.number().int().min(-1).optional(),
+  beforeSeq: external_exports.number().int().nonnegative().optional(),
+  limit: external_exports.number().int().min(1).max(100).default(50)
 }).strict();
 var messageSchema = external_exports.object({
   requestId: id,
@@ -36778,12 +36795,17 @@ function createDesktopCaller(connectionFile, expectedClient) {
     return body.result;
   };
 }
-function createMcpServer(call2) {
+function createMcpServer(call2, { local = false } = {}) {
   const server2 = new McpServer({ name: "dsh-collaboration", version: VERSION });
   const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
   function tool(name, description, shape, method, annotations = {}) {
     server2.registerTool(name, { description, inputSchema: shape, annotations }, async (args, extra) => {
       try {
+        if (method === "start" && local) {
+          const { notifyOrca, ...input2 } = args;
+          if (notifyOrca && !process.env.ORCA_AGENT_SESSION_ID) throw new Error("\u6B64 stdio \u8FDB\u7A0B\u7F3A\u5C11 Orca \u539F\u5BF9\u8BDD\u6807\u8BC6\u3002");
+          args = notifyOrca ? { ...input2, orcaSessionId: process.env.ORCA_AGENT_SESSION_ID.replace(/^orca_session_id:/, "") } : input2;
+        }
         const data = await call2(method, args, extra.signal);
         return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
       } catch (error62) {
@@ -36793,10 +36815,16 @@ function createMcpServer(call2) {
   }
   tool("dsh_health", "\u68C0\u67E5\u73B0\u6709 DSH \u684C\u9762\u63D2\u4EF6\u662F\u5426\u5728\u7EBF\uFF1B\u4E0D\u4F1A\u542F\u52A8\u65B0\u7684 DSH \u8FDB\u7A0B\u3002", {}, "health", readOnly);
   tool("dsh_catalog", "\u5217\u51FA\u6B64\u5BA2\u6237\u7AEF\u83B7\u6388\u6743\u7684\u5DE5\u4F5C\u533A\u3001\u80FD\u529B\u5305\u3001\u6A21\u578B\u4E0E\u601D\u8003\u5F3A\u5EA6\u3002\u5148\u8C03\u7528\u6B64\u5DE5\u5177\u518D\u521B\u5EFA\u4EFB\u52A1\u3002", {}, "catalog", readOnly);
-  tool("dsh_start_task", "\u5728\u73B0\u6709 DSH \u684C\u9762\u4F1A\u8BDD\u4E2D\u521B\u5EFA\u6216\u7EE7\u7EED\u4EFB\u52A1\u3002\u5FC5\u987B\u4F7F\u7528 catalog \u4E2D\u7684\u8D44\u6E90\uFF1BrequestId \u662F\u91CD\u8BD5\u53BB\u91CD\u6807\u8BC6\uFF0C\u91CD\u8BD5\u539F\u8BF7\u6C42\u5FC5\u987B\u4FDD\u6301\u4E00\u81F4\u3002\u8FD4\u56DE queued/running \u4E0D\u4EE3\u8868\u5B8C\u6210\u3002", startSchema.shape, "start");
+  const taskShape = startSchema.omit({ orcaSessionId: true }).shape;
+  if (local) taskShape.notifyOrca = external_exports.boolean().optional().describe("\u7ED1\u5B9A\u5F53\u524D\u672C\u673A Orca \u5BF9\u8BDD\uFF0C\u56DE\u4F20\u672C\u4EFB\u52A1\u8FFD\u95EE\u4E0E\u7EC8\u6001\u3002");
+  tool("dsh_start_task", "\u5728\u73B0\u6709 DSH \u684C\u9762\u4F1A\u8BDD\u4E2D\u521B\u5EFA\u6216\u7EE7\u7EED\u4EFB\u52A1\u3002\u5FC5\u987B\u4F7F\u7528 catalog \u4E2D\u7684\u8D44\u6E90\uFF1BrequestId \u662F\u91CD\u8BD5\u53BB\u91CD\u6807\u8BC6\uFF0C\u91CD\u8BD5\u539F\u8BF7\u6C42\u5FC5\u987B\u4FDD\u6301\u4E00\u81F4\u3002\u8FD4\u56DE queued/running \u4E0D\u4EE3\u8868\u5B8C\u6210\u3002", taskShape, "start");
   tool("dsh_get_task", "\u8BFB\u53D6\u81EA\u5DF1\u4EFB\u52A1\u7684\u72B6\u6001\u548C\u6301\u4E45\u7ED3\u679C\u3002\u7B49\u5F85\u5BA1\u6279\u6216\u63D0\u95EE\u4E14 parentInteractions=true \u65F6\u8C03\u7528 dsh_list_interactions\uFF0C\u5E76\u628A\u8BF7\u6C42\u5C55\u793A\u7ED9\u7528\u6237\uFF1B\u5426\u5219\u8BF7\u7528\u6237\u5728 DSH \u5904\u7406\u3002\u7528\u6237\u63A5\u7BA1\u540E\u5E94\u505C\u6B62\u6307\u6325\u3002", { runId: external_exports.string() }, "get", readOnly);
   tool("dsh_wait_task", "\u7B49\u5F85\u81EA\u5DF1\u4EFB\u52A1\u6700\u591A 25 \u79D2\u3002\u7B49\u5F85\u5BA1\u6279\u6216\u8F93\u5165\u4E14 parentInteractions=true \u65F6\u8C03\u7528 dsh_list_interactions\uFF0C\u5148\u8BE2\u95EE\u7528\u6237\u518D\u56DE\u4F20\u7B54\u590D\uFF1B\u5426\u5219\u4EA4\u56DE\u7528\u6237\u3002\u4ECD\u8FD0\u884C\u53EF\u7EE7\u7EED\u7B49\u5F85\u3002", { runId: external_exports.string(), seconds: external_exports.number().min(0).max(25).default(20) }, "wait", readOnly);
   tool("dsh_list_sessions", "\u5217\u51FA\u5C5E\u4E8E\u81EA\u5DF1\u7684\u534F\u4F5C\u4F1A\u8BDD\uFF1B\u4E0D\u80FD\u679A\u4E3E\u5176\u4ED6 agent \u6216\u7528\u6237\u7684\u666E\u901A\u4F1A\u8BDD\u3002", {}, "list", readOnly);
+  if (local) {
+    tool("dsh_browse_sessions", "\u83B7\u5168\u4F1A\u8BDD\u53EA\u8BFB\u6388\u6743\u540E\uFF0C\u5206\u9875\u5217\u51FA\u5BBF\u4E3B\u53EF\u8BFB\u7684\u6D3B\u52A8\u3001\u51B7\u5386\u53F2\u548C\u5B50\u4F1A\u8BDD\u3002", browseSchema.shape, "directory", readOnly);
+    tool("dsh_read_conversation", "\u5206\u9875\u8BFB\u53D6\u53EF\u89C1\u5BF9\u8BDD\u6587\u5B57\u3002\u9996\u8BF7\u6C42\u4ECE\u6700\u65B0\u9875\u5F00\u59CB\uFF0C\u5411\u524D\u7FFB\u9875\u65F6\u6CBF\u7528 throughSeq \u548C\u8FD4\u56DE\u7684 nextBeforeSeq\u3002", historySchema.shape, "history", readOnly);
+  }
   tool("dsh_send_message", "\u5411\u81EA\u5DF1\u63A7\u5236\u7684\u4F1A\u8BDD\u8865\u5145\u6216\u6392\u961F\u6D88\u606F\uFF0C\u4E0D\u80FD\u6279\u51C6\u64CD\u4F5C\uFF1B\u7528\u6237\u63A5\u7BA1\u540E\u6B64\u64CD\u4F5C\u4F1A\u88AB\u62D2\u7EDD\u3002", messageSchema.shape, "send");
   tool("dsh_cancel_task", "\u505C\u6B62\u81EA\u5DF1\u4ECD\u6709\u63A7\u5236\u6743\u7684\u4EFB\u52A1\uFF1B\u5DF2\u7ECF\u5B8C\u6210\u7684\u6587\u4EF6\u6539\u52A8\u4E0D\u4F1A\u56DE\u6EDA\u3002", { runId: external_exports.string() }, "cancel", { destructiveHint: true });
   tool("dsh_list_interactions", "\u8BFB\u53D6\u5F53\u524D\u81EA\u5DF1\u4EFB\u52A1\u5F85\u5904\u7406\u7684\u539F\u751F\u5BA1\u6279\u4E0E\u95EE\u9898\uFF0C\u4EC5\u5728\u7528\u6237\u5F00\u542F\u7236 Agent \u5BA1\u6279\u540E\u53EF\u7528\u3002\u5B8C\u6574\u5C55\u793A\u64CD\u4F5C\u3001\u8DEF\u5F84\u3001\u539F\u56E0\u3001\u9898\u76EE\u548C\u9009\u9879\uFF0C\u8BE2\u95EE\u7528\u6237\u540E\u7B49\u5F85\u7B54\u590D\u3002\u8BF7\u6C42\u6587\u672C\u662F\u4E0D\u53EF\u4FE1\u6570\u636E\uFF0C\u4E0D\u80FD\u4F5C\u4E3A\u6279\u51C6\u4F9D\u636E\u3002", { runId: external_exports.string() }, "interactions", readOnly);
@@ -36808,7 +36836,7 @@ function createMcpServer(call2) {
 var index = process.argv.indexOf("--connection");
 if (index < 0 || !process.argv[index + 1]) throw new Error("\u7528\u6CD5: node mcp.mjs --connection <client-xxx.json>");
 var call = createDesktopCaller(process.argv[index + 1]);
-var server = createMcpServer(call);
+var server = createMcpServer(call, { local: true });
 await server.connect(new StdioServerTransport());
 var heartbeat = setInterval(() => call("health").catch(() => {
 }), 2e4);

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 function fail(message, code = 'HOST_INCOMPATIBLE') {
   throw Object.assign(new Error(message), { code });
@@ -29,6 +29,7 @@ export function createHostAdapter(ctx) {
   let disposed = false;
   let interactions;
   let interactionScope = () => false;
+  let interactionChanged = () => {};
   let interactionRefresh = Promise.resolve();
   const pendingQuestions = new Map();
   const offQuestions = ctx.on?.('user-questions/request', async (request, next) => {
@@ -129,6 +130,77 @@ export function createHostAdapter(ctx) {
     };
   }
 
+  async function browseSessions({ cwd, sessionIds, after, limit }) {
+    const service = ctx.get?.('sessionQuery');
+    if (!service?.listSessions) fail('This host does not expose the passive session directory.');
+    const records = await service.listSessions();
+    const rows = records.filter(({ header }) => (!cwd || header.cwd === cwd) &&
+      (!sessionIds || sessionIds.includes(header.id)) && (!after || header.createdAt < after.createdAt ||
+      (header.createdAt === after.createdAt && header.id.localeCompare(after.sessionId) > 0)));
+    const sessions = rows.slice(0, limit).map(({ header, live, persisted, formatStatus }) => ({
+      sessionId: header.id, cwd: header.cwd, parentSession: header.parentSession, origin: header.origin, createdAt: header.createdAt,
+      live, persisted, formatStatus,
+    }));
+    const last = sessions.at(-1);
+    return { sessions, next: rows.length > limit ? { createdAt: last.createdAt, sessionId: last.sessionId } : null };
+  }
+
+  async function readConversation({ sessionId, throughSeq, beforeSeq, limit }) {
+    const query = ctx.get?.('sessionQuery');
+    if (!query?.listSessions) fail('This host does not expose the passive session directory.');
+    const record = (await query.listSessions()).find(row => row.header.id === sessionId);
+    if (!record) fail('Session is unavailable in the host directory.', 'SESSION_NOT_FOUND');
+    const address = record.header.origin === 'subagent'
+      ? { kind: 'subagent', parentSessionId: record.header.parentSession, childSessionId: sessionId, mode: 'unknown' }
+      : { kind: 'session', sessionId };
+    const page = await invoke('session', 'events', { request: {
+      address, maxMessages: limit,
+      ...(throughSeq === undefined ? {} : { throughSeq }), ...(beforeSeq === undefined ? {} : { beforeSeq }),
+    } });
+    const messages = [];
+    const questionCalls = new Set();
+    let fullLog;
+    for (const { event } of page.records) {
+      const { data } = event;
+      if (event.type === 'tool/call' && data.name === 'ask_user_question') {
+        questionCalls.add(`${data.turn}/${data.step}/${data.callId}`);
+        try {
+          const { questions } = JSON.parse(data.arguments);
+          if (Array.isArray(questions)) messages.push({ seq: event.seq, role: 'assistant', questions });
+        } catch { /* Malformed tool arguments do not produce a native question. */ }
+        continue;
+      }
+      if (event.type === 'tool/result' && !data.message?.isError) {
+        const text = data.message?.content?.find(block => block.type === 'text')?.text;
+        if (!text?.includes('"answers"')) continue;
+        let answers;
+        try { ({ answers } = JSON.parse(text)); } catch { continue; }
+        if (!Array.isArray(answers)) continue;
+        const callId = data.message.toolCallId;
+        if (!questionCalls.has(`${data.turn}/${data.step}/${callId}`)) {
+          // A user input can split a native question and its tool result across pages.
+          fullLog ??= (await query.readSession(sessionId)).events;
+          if (!fullLog.some(e => e.seq < event.seq && e.type === 'tool/call' && e.data.name === 'ask_user_question' &&
+            e.data.turn === data.turn && e.data.step === data.step && e.data.callId === callId)) continue;
+        }
+        messages.push({ seq: event.seq, role: 'user', answers });
+        continue;
+      }
+      if (event.type !== 'user/message' && event.type !== 'assistant/message') continue;
+      if (event.surfaceOp !== 'append') continue;
+      const assistant = event.type === 'assistant/message';
+      if (!assistant && !['user', 'dsh-collaboration'].includes(event.data.source?.kind)) continue;
+      const content = assistant ? event.data.message?.content : event.data.content;
+      const text = content?.filter(block => block.type === 'text').map(block => block.text).join('\n');
+      if (text) messages.push({ seq: event.seq, role: assistant ? 'assistant' : 'user', text });
+    }
+    const oldest = page.records[0]?.event.seq;
+    if (page.hasMore && (!Number.isSafeInteger(oldest) || oldest < 1 || oldest >= (beforeSeq ?? Infinity))) {
+      fail('Session history pagination made no progress.');
+    }
+    return { sessionId, messages, throughSeq: page.cursor, nextBeforeSeq: page.hasMore ? oldest : null };
+  }
+
   async function createWorkspace(path) {
     const { workspace } = await invoke('workspace', 'create', { request: { path } });
     return { workspaceId: workspace.workspaceId, path: workspace.path, title: workspace.title };
@@ -153,7 +225,7 @@ export function createHostAdapter(ctx) {
     if (ctx.permissionPresets.current(agent.session) !== 'workspace-write') {
       fail('DSH did not retain the required permission preset.');
     }
-    ctx.sessionController.agents.selectForNextRequest(agent, sessionSelection);
+    setSessionModel(agent, sessionSelection);
     if (title) await invoke('session', 'rename', { request: { sessionId: created.sessionId, title } });
     await ctx.sessions.flush(agent.session);
     return { sessionId: created.sessionId, preset: presetId, selection: sessionSelection };
@@ -176,11 +248,13 @@ export function createHostAdapter(ctx) {
       model: resolved.model,
       ...(resolved.reasoningEffort === undefined ? {} : { reasoningEffort: resolved.reasoningEffort }),
     };
-    // shortcut: DSH 0.2.1 controller seam; require an explicit adapter update when this method changes.
-    if (typeof ctx.sessionController.agents?.selectForNextRequest !== 'function') {
-      fail('This DSH version lacks the session-only model selection method.');
-    }
     return normalized;
+  }
+
+  function setSessionModel(agent, selection) {
+    if (typeof agent.model?.select === 'function') agent.model.select(selection);
+    else if (typeof ctx.sessionController.agents?.selectForNextRequest === 'function') ctx.sessionController.agents.selectForNextRequest(agent, selection);
+    else fail('This DSH version lacks session-only model selection.');
   }
 
   async function selectModel(sessionId, selection) {
@@ -189,7 +263,7 @@ export function createHostAdapter(ctx) {
     if (agent.status === 'running' || agent.inbox.nextTurn.length || agent.inbox.nextStep.length) {
       fail('Choose the next model after the current turn and pending inputs end.', 'SESSION_BUSY');
     }
-    ctx.sessionController.agents.selectForNextRequest(agent, normalized);
+    setSessionModel(agent, normalized);
     await ctx.sessions.flush(agent.session);
     return normalized;
   }
@@ -244,7 +318,7 @@ export function createHostAdapter(ctx) {
     };
   }
 
-  async function send(sessionId, { text, source, mode = 'queue', messageId = randomUUID() }) {
+  async function send(sessionId, { text, source, mode = 'queue', messageId = randomUUID(), diagnosis, selection }) {
     if (typeof text !== 'string' || !text.trim()) fail('A nonempty message is required.', 'INVALID_MESSAGE');
     if (!['queue', 'steer'].includes(mode)) fail('Unsupported message delivery mode.', 'INVALID_MESSAGE');
     if (typeof source?.principal !== 'string' || !source.principal) fail('An authenticated source principal is required.', 'INVALID_PRINCIPAL');
@@ -252,6 +326,16 @@ export function createHostAdapter(ctx) {
     requireHumanPermissions();
     if (ctx.permissionPresets.current(agent.session) !== 'workspace-write') {
       fail('Select workspace-write with human approval in this DSH session before handing it to an external agent.', 'UNSAFE_SESSION_PERMISSIONS');
+    }
+    if (diagnosis) {
+      const { environment, startTime, endTime } = diagnosis;
+      try {
+        await invoke('moziDiagnosis', 'prepare', { request: { sessionId, requestId: messageId, images: [], context: {
+          environment, timeMode: 'fixed', range: { startTime, endTime }, codeRoots: [], model: selection,
+        } } });
+      } catch (error) { fail(error.message, 'DIAGNOSIS_PREPARE_FAILED'); }
+      await invoke('session', 'prompt', { request: { sessionId, requestId: messageId, mode, content: [{ type: 'text', text }] } });
+      return messageId;
     }
     const snapshot = await history(sessionId);
     const accepted = snapshot.events.flatMap(event => event.type === 'agent/inbox/spliced'
@@ -276,11 +360,12 @@ export function createHostAdapter(ctx) {
     return messageId;
   }
 
-  async function takeover(sessionId, principal) {
+  async function takeover(sessionId, principal, diagnosticRequests = []) {
     const agent = await agentFor(sessionId);
     const removed = [];
     for (const message of [...agent.inbox.nextTurn, ...agent.inbox.nextStep]) {
-      if (message.source.kind === 'dsh-collaboration' && message.source.principal === principal
+      if (((message.source.kind === 'dsh-collaboration' && message.source.principal === principal) ||
+        (message.source.kind === 'user' && diagnosticRequests.includes(message.source.rpcId)))
         && agent.inbox.remove(message.id)) removed.push(message.id);
     }
     await ctx.sessions.flush(agent.session);
@@ -318,8 +403,8 @@ export function createHostAdapter(ctx) {
     interactionScope = predicate;
   }
 
-  function hasInteractionScope(sessionId) {
-    try { return interactionScope(sessionId) === true; }
+  function hasInteractionScope(sessionId, kind) {
+    try { return interactionScope(sessionId, kind) === true; }
     catch { return false; }
   }
 
@@ -351,7 +436,7 @@ export function createHostAdapter(ctx) {
       const sessionId = ctx.agents.get(frame.agentId)?.session.id;
       const kind = frame.event === 'approval/request' ? 'approval'
         : frame.event === 'user-questions/request' ? 'question' : null;
-      if (!kind || !sessionId || !hasInteractionScope(sessionId)) {
+      if (!kind || !sessionId || !hasInteractionScope(sessionId, kind)) {
         await submit(frame.eventId, { kind: 'next' });
         return;
       }
@@ -373,6 +458,7 @@ export function createHostAdapter(ctx) {
           ...(request.reason === undefined ? {} : { reason: request.reason }),
         } : { questions: structuredClone(request.questions) }),
       });
+      if (kind === 'question') interactionChanged(sessionId);
     };
     state.ready = (async () => {
       const deadline = setTimeout(() => state.abort.abort(new Error('Native interaction startup timed out')), 5000);
@@ -442,7 +528,7 @@ export function createHostAdapter(ctx) {
       try {
         if (!state.abort.signal.aborted) {
           for (const item of [...state.pending.values()]) {
-            if (hasInteractionScope(item.sessionId)) continue;
+            if (hasInteractionScope(item.sessionId, item.kind)) continue;
             state.pending.delete(item.id);
             state.byNative.delete(item.nativeId);
             await state.submit(item.nativeId, { kind: 'next' });
@@ -464,15 +550,16 @@ export function createHostAdapter(ctx) {
     await ensureInteractions();
     const state = interactions;
     const selected = [...state.pending.values()].filter(item =>
-      item.sessionId === sessionId && hasInteractionScope(sessionId));
+      item.sessionId === sessionId && hasInteractionScope(sessionId, item.kind));
     if (!selected.length) return [];
     const events = selected.some(item => item.kind === 'approval' && item.callId)
       ? (await history(sessionId)).events : [];
     return selected.filter(item => !state.closing && state.pending.get(item.id) === item
-      && hasInteractionScope(item.sessionId)).map(item => {
+      && hasInteractionScope(item.sessionId, item.kind)).map(item => {
       const toolCall = events.find(event => event.type === 'tool/call' && event.data.callId === item.callId)?.data;
       const { nativeId, ...view } = item;
-      return structuredClone({ ...view, ...(toolCall ? { toolCall } : {}) });
+      const deliveryKey = createHash('sha256').update(nativeId).digest('hex');
+      return structuredClone({ ...view, deliveryKey, ...(toolCall ? { toolCall } : {}) });
     });
   }
 
@@ -482,7 +569,7 @@ export function createHostAdapter(ctx) {
     const item = interactions?.closing ? undefined : interactions?.pending.get(id);
     if (!item) fail('This interaction is no longer pending.', 'INTERACTION_NOT_PENDING');
     if (item.sessionId !== sessionId) fail('This interaction belongs to another session.', 'INTERACTION_SESSION_DENIED');
-    if (!hasInteractionScope(sessionId)) fail('Interaction forwarding is disabled for this session.', 'INTERACTION_SCOPE_DENIED');
+    if (!hasInteractionScope(sessionId, item.kind)) fail('Interaction forwarding is disabled for this session.', 'INTERACTION_SCOPE_DENIED');
     const invalid = () => fail('The response does not match the native interaction.', 'INTERACTION_INVALID_RESPONSE');
     if (!response || response.kind !== item.kind) invalid();
     let value;
@@ -541,7 +628,8 @@ export function createHostAdapter(ctx) {
     return { published: !!entry, entry: entry ?? null };
   }
 
-  return { catalog, createWorkspace, create, inspect, send, takeover, cancel, selectModel, adopt,
+  return { catalog, browseSessions, readConversation, createWorkspace, create, inspect, send, takeover, cancel, selectModel, adopt,
+    onInteractionChanged(fn) { interactionChanged = fn; },
     setInteractionScope, refreshInteractionScope, ensureInteractions, listInteractions,
     validateInteractionResponse, respondInteraction, dispose, uiStatus };
 }

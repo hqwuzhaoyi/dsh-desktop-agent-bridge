@@ -19762,12 +19762,15 @@ function date4(params) {
 var PACKAGE_NAME = "dsh-agent-collaboration";
 var id = external_exports.string().min(1).max(200);
 var clientId = external_exports.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
+var orcaId = external_exports.string().uuid();
 var clientPolicySchema = external_exports.object({
   id: clientId,
   label: external_exports.string().min(1).max(80),
   workspaceIds: external_exports.array(id).max(100),
   presets: external_exports.array(external_exports.string().max(200)).max(100),
   models: external_exports.array(id).max(200),
+  orcaSessionId: orcaId.optional(),
+  browseAllSessions: external_exports.boolean().default(false),
   parentInteractions: external_exports.boolean().default(false)
 }).strict();
 var actionSchema = external_exports.discriminatedUnion("type", [
@@ -19790,7 +19793,21 @@ var startSchema = external_exports.object({
   workspaceId: id,
   preset: external_exports.string().max(200),
   selection: selectionSchema,
+  orcaSessionId: orcaId.optional(),
+  diagnosis: external_exports.object({ environment: external_exports.literal("dev"), startTime: external_exports.number().int().nonnegative(), endTime: external_exports.number().int().positive() }).strict().refine((r) => r.endTime > r.startTime, "\u7ED3\u675F\u65F6\u95F4\u987B\u665A\u4E8E\u5F00\u59CB\u65F6\u95F4").optional(),
   sessionId: id.optional()
+}).strict();
+var browseSchema = external_exports.object({
+  cwd: external_exports.string().min(1).max(8192).optional(),
+  sessionIds: external_exports.array(id).max(100).optional(),
+  after: external_exports.object({ createdAt: external_exports.number(), sessionId: id }).strict().optional(),
+  limit: external_exports.number().int().min(1).max(100).default(50)
+}).strict();
+var historySchema = external_exports.object({
+  sessionId: id,
+  throughSeq: external_exports.number().int().min(-1).optional(),
+  beforeSeq: external_exports.number().int().nonnegative().optional(),
+  limit: external_exports.number().int().min(1).max(100).default(50)
 }).strict();
 var messageSchema = external_exports.object({
   requestId: id,
@@ -20286,6 +20303,22 @@ function ClientPolicy({ client, state, store }) {
     /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "dsh-ac-field", children: [
       "\u663E\u793A\u540D\u79F0",
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: draft.label || "", onChange: (event) => change("label", event.target.value), maxLength: 80, required: true, disabled: state.busy })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "dsh-ac-field", children: [
+      "\u5141\u8BB8\u56DE\u4F20\u7684\u672C\u673A Orca \u5BF9\u8BDD ID\uFF08UUID\uFF0C\u7559\u7A7A\u5173\u95ED\uFF09",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: draft.orcaSessionId || "", disabled: state.busy, onChange: (event) => change("orcaSessionId", event.target.value.trim() || void 0) })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+        "input",
+        {
+          type: "checkbox",
+          checked: Boolean(draft.browseAllSessions),
+          disabled: state.busy,
+          onChange: (event) => change("browseAllSessions", event.target.checked)
+        }
+      ),
+      "\u5141\u8BB8\u6B64\u5BA2\u6237\u7AEF\u53EA\u8BFB\u6D4F\u89C8\u6240\u6709\u5DE5\u4F5C\u533A\u7684\u4F1A\u8BDD\u548C\u5386\u53F2\u5BF9\u8BDD"
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "dsh-ac-policy-grid", children: [
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)(

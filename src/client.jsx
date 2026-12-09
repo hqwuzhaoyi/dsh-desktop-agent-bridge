@@ -227,6 +227,11 @@ function ClientPolicy({ client, state, store }) {
     <label className="dsh-ac-field">显示名称
       <input value={draft.label || ''} onChange={event => change('label', event.target.value)} maxLength={80} required disabled={state.busy} />
     </label>
+    <label className="dsh-ac-field">允许回传的本机 Orca 对话 ID（UUID，留空关闭）
+      <input value={draft.orcaSessionId || ''} disabled={state.busy} onChange={event => change('orcaSessionId', event.target.value.trim() || undefined)} />
+    </label>
+    <label><input type="checkbox" checked={Boolean(draft.browseAllSessions)} disabled={state.busy}
+      onChange={event => change('browseAllSessions', event.target.checked)} />允许此客户端只读浏览所有工作区的会话和历史对话</label>
     <div className="dsh-ac-policy-grid">
       <ChoiceList legend="允许的工作区" selected={draft.workspaceIds} disabled={state.busy}
         options={(catalog.workspaces || []).map(row => ({ id: row.workspaceId, label: row.title || row.path, description: row.path }))}
