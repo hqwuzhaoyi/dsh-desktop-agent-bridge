@@ -90,6 +90,7 @@ export function apply(ctx, config) {
       }, { global: true });
       timer = setInterval(deliver, 3000);
       timer.unref?.();
+      void bridge.migrateRegistrations(orca, tool, command, message => ctx.logger?.warn?.(`orca-dsh-bridge re-register ${message}`));
 
       let bots = { at: 0 };
       const loadBots = async () => {
@@ -111,6 +112,7 @@ export function apply(ctx, config) {
           if (request.type === 'unfollow') return bridge.unfollow(request.sessionId);
           if (request.type === 'register') await orca.register(request.bot, tool, command);
           else await orca.unregister(request.bot, tool);
+          await bridge.recordRegistration(request.bot, request.type === 'register');
           await loadBots();
           return { ok: true };
         },

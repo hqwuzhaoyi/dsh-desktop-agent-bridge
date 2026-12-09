@@ -417,6 +417,39 @@ var Bridge = class {
     await this.save();
     return { following: null };
   }
+  // ---- Orca bot registration ----
+  /** Remember which bots this host registered, so a rename can move them. */
+  async recordRegistration(bot, registered) {
+    const bots = new Set(this.state.registration?.bots);
+    if (registered) bots.add(bot);
+    else bots.delete(bot);
+    this.state.registration = { ...this.state.registration, bots: [...bots] };
+    await this.save();
+  }
+  /** After the tool name or command changes, re-register the bots registered under the old ones. */
+  async migrateRegistrations(orca, toolName2, command, warn = () => {
+  }) {
+    const previous = this.state.registration ?? { bots: [] };
+    const moved = [];
+    if (previous.toolName && (previous.toolName !== toolName2 || previous.command !== command)) {
+      for (const bot of previous.bots ?? []) {
+        try {
+          await orca.unregister(bot, previous.toolName);
+        } catch (error62) {
+          warn(`${bot}: ${error62.message}`);
+        }
+        try {
+          await orca.register(bot, toolName2, command);
+          moved.push(bot);
+        } catch (error62) {
+          warn(`${bot}: ${error62.message}`);
+        }
+      }
+    } else moved.push(...previous.bots ?? []);
+    this.state.registration = { toolName: toolName2, command, bots: moved };
+    await this.save();
+    return moved;
+  }
   // ---- DSH -> Orca ----
   allowsAlways(sessionId, toolName2) {
     return this.state.always.some((rule) => rule.sessionId === sessionId && rule.toolName === toolName2);
@@ -20255,7 +20288,7 @@ async function startHttp(token, handlers) {
 
 // src/protocol.mjs
 var PACKAGE_NAME = "orca-dsh-bridge";
-var VERSION = "0.2.0";
+var VERSION = "0.3.0";
 var toolName = (label) => `orca-dsh-bridge-${label}`;
 var id = external_exports.string().min(1).max(200);
 var listSchema = external_exports.object({
@@ -20438,6 +20471,7 @@ function apply(ctx, config2) {
       }, { global: true });
       timer = setInterval(deliver, 3e3);
       timer.unref?.();
+      void bridge.migrateRegistrations(orca, tool, command, (message) => ctx.logger?.warn?.(`orca-dsh-bridge re-register ${message}`));
       let bots = { at: 0 };
       const loadBots = async () => {
         try {
@@ -20465,6 +20499,7 @@ function apply(ctx, config2) {
           if (request.type === "unfollow") return bridge.unfollow(request.sessionId);
           if (request.type === "register") await orca.register(request.bot, tool, command);
           else await orca.unregister(request.bot, tool);
+          await bridge.recordRegistration(request.bot, request.type === "register");
           await loadBots();
           return { ok: true };
         }
