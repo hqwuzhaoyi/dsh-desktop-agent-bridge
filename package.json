@@ -1,7 +1,6 @@
 {
   "name": "orca-dsh-bridge",
   "version": "0.3.0",
-  "private": true,
   "description": "Bridge between Orca bots and the DSH desktop: Orca drives DSH sessions over MCP, DSH calls back through the Orca CLI.",
   "license": "MIT",
   "keywords": [
@@ -57,7 +56,8 @@
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
     "check:release": "node scripts/check-release.mjs",
-    "check": "npm test && npm run build && node scripts/check-mcp.mjs && npm run check:release"
+    "check": "npm test && npm run build && node scripts/check-mcp.mjs && npm run check:release",
+    "prepublishOnly": "npm run check"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",

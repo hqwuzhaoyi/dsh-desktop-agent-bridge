@@ -13,11 +13,13 @@ Orca bot 对话 ──(stdio MCP: dsh_*)──▶ 插件 ──▶ DSH 原生会
 
 ## 安装
 
-1. 在桌面端打开 **添加插件**（Mozi：「插件与技能 → 插件 → 已安装 → 添加插件」；AI Buddy：「插件 → 添加插件」），粘贴下面的地址并安装、启用：
+1. 在桌面端打开 **添加插件**（Mozi：「插件与技能 → 插件 → 已安装 → 添加插件」；AI Buddy：「插件 → 添加插件」），输入包名并安装、启用：
 
    ```text
-   https://github.com/hqwuzhaoyi/orca-dsh-bridge
+   orca-dsh-bridge
    ```
+
+   按包名从 npm 安装后，插件详情页有 **版本** 区块，DSH 会检查新版本，点 **更新** 即可升级。按 Git 地址（`https://github.com/hqwuzhaoyi/orca-dsh-bridge`）安装的不会检测更新，只能卸载后重装；从 Git 地址迁移到包名时，先卸载再按包名安装。
 
 2. 在侧栏 **插件** 中打开 `orca-dsh-bridge`，进入 `orca-dsh-bridge` 这一行的 **配置** 页。在 **Orca bot** 列表里对要用的 bot 点 **注册**，确认后插件执行 `orca bot tools add`，把本插件的 stdio MCP 以 `orca-dsh-bridge-<宿主标识>` 加为这个 bot 的工具。
 3. 在该 bot 的对话里让它调用 `dsh_health`，返回版本号就说明连通了。
@@ -80,6 +82,8 @@ DSH 原生只有“允许一次”，`always` 由插件按“会话 + 工具名�
 npm ci --ignore-scripts --no-audit --no-fund
 npm run check   # 单元测试、构建、stdio MCP 冒烟、发布检查
 ```
+
+发布新版本：同时改 `package.json` 和 `src/protocol.mjs` 的版本号，更新 `CHANGELOG.md`，合并后在 main 上 `npm publish`（会先跑 `npm run check`）。
 
 | 文件 | 职责 |
 | --- | --- |

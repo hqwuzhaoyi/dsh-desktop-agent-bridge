@@ -1,5 +1,9 @@
 # 更新记录
 
+## Unreleased
+
+- 发布到 npm：按包名 `orca-dsh-bridge` 安装后，DSH 插件页可以检测并更新新版本。
+
 ## 0.3.0 — 宿主标识与官方配置页
 
 - 配置页改用 DSH 官方方式：注册到 **插件** 页本插件那一行的 `plugins.row.config`，用 `@deepseek-ai/dsh-client-ui-primitives` 的 `SettingsForm`、`SettingsValueField`、`Button`、`Modal` 渲染，配置通过宿主的 `configForms` 读写。移除侧栏图标和独立面板。
