@@ -148,3 +148,13 @@ test('a rename re-registers the bots this host registered', () => withBridge(asy
   ]);
   assert.deepEqual(bridge.state.registration, { toolName: 'orca-dsh-bridge-buddy', command: 'cmd', bots: ['执政官'] });
 }));
+
+test('callbacks use the current host label', () => withBridge(async ({ dsh, orca, dir, sent }) => {
+  let label = 'mozi-desktop';
+  const bridge = await new Bridge(dsh, orca, dir, () => label).init();
+  await bridge.send({ requestId: 'r1', text: 'hi', sessionId: 's1', orcaSessionId: ORCA });
+  label = 'mozi';
+  await bridge.onHeld({ id: 'i1', kind: 'approval', sessionId: 's1', toolName: 'bash' });
+  await bridge.deliver();
+  assert.match(sent[0].text, /^\[orca-dsh-bridge mozi\]/);
+}));

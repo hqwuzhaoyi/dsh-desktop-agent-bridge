@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const PACKAGE_NAME = 'orca-dsh-bridge';
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 /** The Orca bot tool name for one host, so a bot can hold several DSH hosts. */
 export const toolName = label => `orca-dsh-bridge-${label}`;
 const id = z.string().min(1).max(200);

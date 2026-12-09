@@ -281,7 +281,7 @@ function orcaCli(cli = "orca", run = promisify(execFile)) {
   async function command(args) {
     let stdout;
     try {
-      ({ stdout } = await run(cli, [...args, "--json"], {
+      ({ stdout } = await run(typeof cli === "function" ? cli() : cli, [...args, "--json"], {
         timeout: 15e3,
         maxBuffer: 1024 * 1024,
         env: { ...process.env, PATH: searchPath }
@@ -339,7 +339,7 @@ var EXCERPT = 1500;
 var MAX_ATTEMPTS = 20;
 var Bridge = class {
   constructor(dsh, orca, directory, host = "dsh") {
-    this.host = host;
+    this.host = typeof host === "function" ? host : () => host;
     this.dsh = dsh;
     this.orca = orca;
     this.file = join2(directory, "state.json");
@@ -430,6 +430,7 @@ var Bridge = class {
   async migrateRegistrations(orca, toolName2, command, warn = () => {
   }) {
     const previous = this.state.registration ?? { bots: [] };
+    if (previous.toolName === toolName2 && previous.command === command) return previous.bots;
     const moved = [];
     if (previous.toolName && (previous.toolName !== toolName2 || previous.command !== command)) {
       for (const bot of previous.bots ?? []) {
@@ -490,7 +491,8 @@ var Bridge = class {
   }
   async enqueue(sessionId, key, lines) {
     if (this.state.outbox.some((entry) => entry.key === key)) return;
-    const text2 = [`[orca-dsh-bridge ${this.host}]`, ...lines, `(host=${this.host} sessionId=${sessionId} key=${key})`].join("\n");
+    const host = this.host();
+    const text2 = [`[orca-dsh-bridge ${host}]`, ...lines, `(host=${host} sessionId=${sessionId} key=${key})`].join("\n");
     this.state.outbox.push({ key, sessionId, orcaSessionId: this.following(sessionId), text: text2, status: "queued", attempts: 0, retryAt: 0 });
     const done = this.state.outbox.filter((entry) => entry.status !== "queued");
     if (done.length > 200) this.state.outbox = this.state.outbox.filter((entry) => !done.slice(0, done.length - 200).includes(entry));
@@ -20288,7 +20290,7 @@ async function startHttp(token, handlers) {
 
 // src/protocol.mjs
 var PACKAGE_NAME = "orca-dsh-bridge";
-var VERSION = "0.3.0";
+var VERSION = "0.3.1";
 var toolName = (label) => `orca-dsh-bridge-${label}`;
 var id = external_exports.string().min(1).max(200);
 var listSchema = external_exports.object({
@@ -20386,10 +20388,11 @@ var hostManifest = {
 var name = "orca-dsh-bridge";
 var inject = ["typert", "connection", "typertGateway", "sessionController", "sessions", "agents", "permissionPresets", "llm"];
 var Config = Schema.object({
-  hostLabel: Schema.string().default("").description("\u5BBF\u4E3B\u6807\u8BC6\uFF0C\u7528\u4E8E Orca bot \u5DE5\u5177\u540D\u548C\u56DE\u8C03\uFF1B\u7559\u7A7A\u53D6 DSH_HOME \u76EE\u5F55\u540D\uFF0C\u5982 mozi-desktop"),
+  hostLabel: Schema.string().default("").volatile().description("\u5BBF\u4E3B\u6807\u8BC6\uFF0C\u7528\u4E8E Orca bot \u5DE5\u5177\u540D\u548C\u56DE\u8C03\uFF1B\u7559\u7A7A\u53D6 DSH_HOME \u76EE\u5F55\u540D\uFF0C\u5982 mozi-desktop"),
   stateDirectory: Schema.string().default(join3(dshHome(), "orca-dsh-bridge")).description("\u6865\u63A5\u72B6\u6001\u4E0E\u672C\u673A\u8FDE\u63A5\u4FE1\u606F\u76EE\u5F55"),
-  orcaCli: Schema.string().default("orca").description("Orca CLI \u547D\u4EE4\u6216\u7EDD\u5BF9\u8DEF\u5F84")
+  orcaCli: Schema.string().default("orca").volatile().description("Orca CLI \u547D\u4EE4\u6216\u7EDD\u5BF9\u8DEF\u5F84")
 });
+var read = (value) => typeof value?.get === "function" ? value.get() : value;
 var quote = (value) => /[\s"]/.test(value) ? JSON.stringify(value) : value;
 function mcpCommand(stateDirectory) {
   const node2 = /^node(\.exe)?$/i.test(basename2(process.execPath)) ? process.execPath : "node";
@@ -20434,15 +20437,18 @@ function apply(ctx, config2) {
   });
   new BridgeService(ctx, ready);
   ctx.effect(() => ctx.typert.register(hostManifest), "orca-dsh-bridge.remote");
+  ctx.inject(["settings"], (child) => {
+    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
+  });
   ctx.effect(async function* () {
     const dir = config2.stateDirectory;
     const endpoint = join3(dir, "endpoint.json");
     const lockPath = join3(dir, "host.lock");
     const dsh = createDsh(ctx);
-    const orca = orcaCli(config2.orcaCli);
+    const orca = orcaCli(() => read(config2.orcaCli));
     const command = mcpCommand(dir);
-    const host = hostLabel(config2.hostLabel);
-    const tool = toolName(host);
+    const host = () => hostLabel(read(config2.hostLabel));
+    const tool = () => toolName(host());
     let lock, http, timer, offEvent;
     try {
       await mkdir(dir, { recursive: true, mode: 448 });
@@ -20452,7 +20458,7 @@ function apply(ctx, config2) {
       const deliver = () => bridge.deliver().catch((error62) => ctx.logger?.warn?.(`orca-dsh-bridge delivery: ${error62.message}`));
       const token = randomBytes(32).toString("base64url");
       http = await startHttp(token, {
-        health: () => ({ version: VERSION, host, toolName: tool, desktopPid: process.pid }),
+        health: () => ({ version: VERSION, host: host(), toolName: tool(), desktopPid: process.pid }),
         catalog: () => dsh.catalog(),
         sessions: (params) => dsh.listSessions(listSchema.parse(params)),
         read: (params) => dsh.readSession(readSchema.parse(params)),
@@ -20471,23 +20477,28 @@ function apply(ctx, config2) {
       }, { global: true });
       timer = setInterval(deliver, 3e3);
       timer.unref?.();
-      void bridge.migrateRegistrations(orca, tool, command, (message) => ctx.logger?.warn?.(`orca-dsh-bridge re-register ${message}`));
+      const syncRegistrations = () => bridge.migrateRegistrations(orca, tool(), command, (message) => ctx.logger?.warn?.(`orca-dsh-bridge re-register ${message}`));
+      void syncRegistrations();
       let bots = { at: 0 };
       const loadBots = async () => {
         try {
           const list = await orca.bots();
-          bots = { at: Date.now(), list: await Promise.all(list.map(async (bot) => ({ ...bot, registered: await orca.registered(bot.name, tool) }))) };
+          bots = { at: Date.now(), list: await Promise.all(list.map(async (bot) => ({ ...bot, registered: await orca.registered(bot.name, tool()) }))) };
         } catch (error62) {
           bots = { at: Date.now(), list: [], error: error62.message };
         }
       };
       resolveReady({
         async snapshot() {
+          if (bridge.state.registration?.toolName !== tool()) {
+            await syncRegistrations();
+            bots.at = 0;
+          }
           if (Date.now() - bots.at > 3e4) await loadBots();
           return {
             version: VERSION,
-            host,
-            toolName: tool,
+            host: host(),
+            toolName: tool(),
             command,
             bots: bots.list,
             ...bots.error ? { botsError: bots.error } : {},
@@ -20497,8 +20508,8 @@ function apply(ctx, config2) {
         },
         async action(request) {
           if (request.type === "unfollow") return bridge.unfollow(request.sessionId);
-          if (request.type === "register") await orca.register(request.bot, tool, command);
-          else await orca.unregister(request.bot, tool);
+          if (request.type === "register") await orca.register(request.bot, tool(), command);
+          else await orca.unregister(request.bot, tool());
           await bridge.recordRegistration(request.bot, request.type === "register");
           await loadBots();
           return { ok: true };

@@ -13,10 +13,13 @@ import { VERSION, toolName, hostManifest, actionSchema, answerSchema, listSchema
 export const name = 'orca-dsh-bridge';
 export const inject = ['typert', 'connection', 'typertGateway', 'sessionController', 'sessions', 'agents', 'permissionPresets', 'llm'];
 export const Config = Schema.object({
-  hostLabel: Schema.string().default('').description('宿主标识，用于 Orca bot 工具名和回调；留空取 DSH_HOME 目录名，如 mozi-desktop'),
+  hostLabel: Schema.string().default('').volatile().description('宿主标识，用于 Orca bot 工具名和回调；留空取 DSH_HOME 目录名，如 mozi-desktop'),
   stateDirectory: Schema.string().default(join(dshHome(), 'orca-dsh-bridge')).description('桥接状态与本机连接信息目录'),
-  orcaCli: Schema.string().default('orca').description('Orca CLI 命令或绝对路径'),
+  orcaCli: Schema.string().default('orca').volatile().description('Orca CLI 命令或绝对路径'),
 });
+
+// Volatile fields are live references; read them on use so edits apply without a remount.
+const read = value => typeof value?.get === 'function' ? value.get() : value;
 
 const quote = value => /[\s"]/.test(value) ? JSON.stringify(value) : value;
 
@@ -51,15 +54,17 @@ export function apply(ctx, config) {
   ready.catch(() => {});
   new BridgeService(ctx, ready);
   ctx.effect(() => ctx.typert.register(hostManifest), 'orca-dsh-bridge.remote');
+  // The Plugins row page renders this plugin's own form, so Settings should not generate one.
+  ctx.inject(['settings'], child => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)); });
   ctx.effect(async function* () {
     const dir = config.stateDirectory;
     const endpoint = join(dir, 'endpoint.json');
     const lockPath = join(dir, 'host.lock');
     const dsh = createDsh(ctx);
-    const orca = orcaCli(config.orcaCli);
+    const orca = orcaCli(() => read(config.orcaCli));
     const command = mcpCommand(dir);
-    const host = hostLabel(config.hostLabel);
-    const tool = toolName(host);
+    const host = () => hostLabel(read(config.hostLabel));
+    const tool = () => toolName(host());
     let lock, http, timer, offEvent;
     try {
       await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -70,7 +75,7 @@ export function apply(ctx, config) {
 
       const token = randomBytes(32).toString('base64url');
       http = await startHttp(token, {
-        health: () => ({ version: VERSION, host, toolName: tool, desktopPid: process.pid }),
+        health: () => ({ version: VERSION, host: host(), toolName: tool(), desktopPid: process.pid }),
         catalog: () => dsh.catalog(),
         sessions: params => dsh.listSessions(listSchema.parse(params)),
         read: params => dsh.readSession(readSchema.parse(params)),
@@ -90,28 +95,31 @@ export function apply(ctx, config) {
       }, { global: true });
       timer = setInterval(deliver, 3000);
       timer.unref?.();
-      void bridge.migrateRegistrations(orca, tool, command, message => ctx.logger?.warn?.(`orca-dsh-bridge re-register ${message}`));
+      // After a rename, move this host's registrations to the new tool name before reading bot state.
+      const syncRegistrations = () => bridge.migrateRegistrations(orca, tool(), command, message => ctx.logger?.warn?.(`orca-dsh-bridge re-register ${message}`));
+      void syncRegistrations();
 
       let bots = { at: 0 };
       const loadBots = async () => {
         try {
           const list = await orca.bots();
-          bots = { at: Date.now(), list: await Promise.all(list.map(async bot => ({ ...bot, registered: await orca.registered(bot.name, tool) }))) };
+          bots = { at: Date.now(), list: await Promise.all(list.map(async bot => ({ ...bot, registered: await orca.registered(bot.name, tool()) }))) };
         } catch (error) { bots = { at: Date.now(), list: [], error: error.message }; }
       };
       resolveReady({
         async snapshot() {
+          if (bridge.state.registration?.toolName !== tool()) { await syncRegistrations(); bots.at = 0; }
           if (Date.now() - bots.at > 30000) await loadBots();
           return {
-            version: VERSION, host, toolName: tool, command, bots: bots.list, ...(bots.error ? { botsError: bots.error } : {}),
+            version: VERSION, host: host(), toolName: tool(), command, bots: bots.list, ...(bots.error ? { botsError: bots.error } : {}),
             follows: Object.entries(bridge.state.follows).map(([sessionId, f]) => ({ sessionId, ...f })),
             outbox: bridge.state.outbox.slice(-20).map(({ text, ...entry }) => entry),
           };
         },
         async action(request) {
           if (request.type === 'unfollow') return bridge.unfollow(request.sessionId);
-          if (request.type === 'register') await orca.register(request.bot, tool, command);
-          else await orca.unregister(request.bot, tool);
+          if (request.type === 'register') await orca.register(request.bot, tool(), command);
+          else await orca.unregister(request.bot, tool());
           await bridge.recordRegistration(request.bot, request.type === 'register');
           await loadBots();
           return { ok: true };

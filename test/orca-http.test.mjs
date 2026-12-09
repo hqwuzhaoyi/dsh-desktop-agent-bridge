@@ -58,3 +58,13 @@ test('rpc requires the token and dispatches only known methods', async () => {
     assert.deepEqual(await post({ method: 'boom' }), [400, { error: 'bad', code: 'X' }]);
   } finally { await http.close(); }
 });
+
+test('a cli getter is read on every call, so a saved setting applies at once', async () => {
+  const { run, calls } = fakeRun([{ ok: true, result: { bots: [] } }, { ok: true, result: { bots: [] } }]);
+  let cli = 'orca';
+  const orca = orcaCli(() => cli, run);
+  await orca.bots();
+  cli = '/opt/orca';
+  await orca.bots();
+  assert.deepEqual(calls.map(c => c.cli), ['orca', '/opt/orca']);
+});

@@ -1,6 +1,11 @@
 # 更新记录
 
-## Unreleased
+## 0.3.1 — 配置页可编辑
+
+- 修复插件页配置显示「配置不可用」：`hostLabel` 和 `orcaCli` 标为 volatile，DSH 设置服务只开放这类字段；保存后原地生效，不重载插件。宿主标识改名后，本宿主注册过的 bot 自动换成新工具名。
+- `stateDirectory` 不在配置页编辑：锁、端点和已注册命令都依赖它，运行中无法安全切换。
+- 按 DSH 约定登记本插件自带配置页（`settings.configure({ auto: false })`）。
+- 去掉 npm 发布时被判为无效的 `bin` 字段。
 
 - 发布到 npm：按包名 `orca-dsh-bridge` 安装后，DSH 插件页可以检测并更新新版本。
 

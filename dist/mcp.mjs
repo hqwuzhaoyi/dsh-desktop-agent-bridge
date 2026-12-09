@@ -36648,7 +36648,7 @@ var EMPTY_COMPLETION_RESULT = {
 
 // src/protocol.mjs
 var PACKAGE_NAME = "orca-dsh-bridge";
-var VERSION = "0.3.0";
+var VERSION = "0.3.1";
 var id = external_exports.string().min(1).max(200);
 var listSchema = external_exports.object({
   cwd: external_exports.string().min(1).max(8192).optional().describe("\u53EA\u5217\u51FA\u6B64\u5DE5\u4F5C\u76EE\u5F55\u4E0B\u7684\u4F1A\u8BDD"),

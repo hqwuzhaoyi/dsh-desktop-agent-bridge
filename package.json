@@ -1,6 +1,6 @@
 {
   "name": "orca-dsh-bridge",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Bridge between Orca bots and the DSH desktop: Orca drives DSH sessions over MCP, DSH calls back through the Orca CLI.",
   "license": "MIT",
   "keywords": [
@@ -24,9 +24,6 @@
     ".": "./dist/host.mjs",
     "./client": "./dist/client.mjs",
     "./package.json": "./package.json"
-  },
-  "bin": {
-    "orca-dsh-bridge-mcp": "./dist/mcp.mjs"
   },
   "files": [
     "dist",
