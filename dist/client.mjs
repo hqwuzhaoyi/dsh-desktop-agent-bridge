@@ -30,12 +30,19 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/client.jsx
 var client_exports = {};
 __export(client_exports, {
-  Settings: () => Settings,
+  ROW: () => ROW,
+  ROW_KEY: () => ROW_KEY,
+  RowPage: () => RowPage,
+  Status: () => Status,
   apply: () => apply,
-  inject: () => inject
+  createConfigForm: () => createConfigForm,
+  en: () => en,
+  inject: () => inject,
+  zh: () => zh
 });
 module.exports = __toCommonJS(client_exports);
 var import_react = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -19843,30 +19850,107 @@ var clientDescriptors = [
 
 // src/client.jsx
 var import_jsx_runtime = require("react/jsx-runtime");
-var PANEL_ID = "orca-dsh-bridge";
-var STATUS = { queued: "\u5F85\u53D1\u9001", sent: "\u5DF2\u9001\u8FBE Orca", failed: "\u53D1\u9001\u5931\u8D25" };
+var ROW = "orca-dsh-bridge";
+var ROW_KEY = `${PACKAGE_NAME}#${ROW}`;
+var NS = "orcaDshBridge";
+var FIELDS = ["hostLabel", "orcaCli", "stateDirectory"];
+var zh = {
+  summary: "Orca bot \u901A\u8FC7 MCP \u8C03\u7528 DSH\uFF1B\u8DDF\u968F\u7684\u4F1A\u8BDD\u5728\u6BCF\u8F6E\u7ED3\u675F\u3001\u5BA1\u6279\u548C\u63D0\u95EE\u65F6\u56DE\u8C03\u5230\u53D1\u8D77\u7684 Orca \u5BF9\u8BDD\u3002",
+  hostLabel: "\u5BBF\u4E3B\u6807\u8BC6",
+  hostLabelHint: "\u51B3\u5B9A\u6CE8\u518C\u5230 Orca bot \u7684\u5DE5\u5177\u540D\u548C\u56DE\u8C03\u524D\u7F00\u3002\u7559\u7A7A\u53D6 DSH_HOME \u76EE\u5F55\u540D\uFF0C\u5982 mozi-desktop\u3002\u6539\u540D\u540E\u5DF2\u6CE8\u518C\u7684 bot \u81EA\u52A8\u91CD\u65B0\u6CE8\u518C\u3002",
+  orcaCli: "Orca CLI",
+  orcaCliHint: "\u547D\u4EE4\u6216\u7EDD\u5BF9\u8DEF\u5F84\u3002\u4F1A\u81EA\u52A8\u8865\u4E0A /usr/local/bin\u3001/opt/homebrew/bin\u3001~/.local/bin\u3002",
+  stateDirectory: "\u72B6\u6001\u76EE\u5F55",
+  stateDirectoryHint: "\u8DDF\u968F\u5173\u7CFB\u3001\u56DE\u8C03\u961F\u5217\u548C\u672C\u673A\u8FDE\u63A5\u4FE1\u606F\u3002\u4E24\u4E2A\u5BBF\u4E3B\u4E0D\u80FD\u5171\u7528\u3002",
+  overridden: "\u5DF2\u4FEE\u6539",
+  reset: "\u6062\u590D\u9ED8\u8BA4",
+  invalid: "\u65E0\u6548\u7684\u503C",
+  save: "\u4FDD\u5B58",
+  saving: "\u4FDD\u5B58\u4E2D\u2026",
+  saveFailed: "\u4FDD\u5B58\u5931\u8D25",
+  unavailable: "\u914D\u7F6E\u4E0D\u53EF\u7528",
+  readOnly: "\u914D\u7F6E\u53EA\u8BFB",
+  bots: "Orca bot",
+  botsHint: "\u6CE8\u518C\u4F1A\u6267\u884C orca bot tools add\uFF0C\u540C\u4E00\u4E2A bot \u53EF\u4EE5\u540C\u65F6\u6CE8\u518C\u591A\u4E2A\u5BBF\u4E3B\u3002\u5DE5\u5177\u540D",
+  register: "\u6CE8\u518C",
+  unregister: "\u79FB\u9664",
+  registered: "\u5DF2\u6CE8\u518C",
+  confirmRegister: "\u6CE8\u518C\u5230 {bot}",
+  confirmUnregister: "\u4ECE {bot} \u79FB\u9664",
+  confirmCommand: "\u5C06\u6267\u884C\uFF1A",
+  cancel: "\u53D6\u6D88",
+  confirm: "\u786E\u8BA4",
+  follows: "\u8DDF\u968F\u4E2D\u7684\u4F1A\u8BDD",
+  followsEmpty: "\u6682\u65E0\u3002Orca bot \u8C03\u7528 dsh_send \u540E\u81EA\u52A8\u8DDF\u968F\u3002",
+  unfollow: "\u53D6\u6D88\u8DDF\u968F",
+  outbox: "\u6700\u8FD1\u56DE\u8C03",
+  outboxEmpty: "\u6682\u65E0\u3002",
+  queued: "\u5F85\u53D1\u9001",
+  sent: "\u5DF2\u9001\u8FBE",
+  failed: "\u53D1\u9001\u5931\u8D25",
+  loading: "\u6B63\u5728\u8BFB\u53D6\u2026",
+  botsError: "\u8BFB\u53D6 Orca bot \u5931\u8D25\uFF1A"
+};
+var en = {
+  summary: "Orca bots drive DSH over MCP; followed sessions call back to the Orca chat on turn end, approval and question.",
+  hostLabel: "Host label",
+  hostLabelHint: "Names the Orca bot tool and callback prefix. Empty uses the DSH_HOME folder name, such as mozi-desktop. Registered bots are re-registered after a rename.",
+  orcaCli: "Orca CLI",
+  orcaCliHint: "Command or absolute path. /usr/local/bin, /opt/homebrew/bin and ~/.local/bin are searched too.",
+  stateDirectory: "State directory",
+  stateDirectoryHint: "Follows, callback queue and local connection. Two hosts cannot share it.",
+  overridden: "Changed",
+  reset: "Reset to default",
+  invalid: "Invalid value",
+  save: "Save",
+  saving: "Saving\u2026",
+  saveFailed: "Save failed",
+  unavailable: "Configuration unavailable",
+  readOnly: "Configuration is read-only",
+  bots: "Orca bots",
+  botsHint: "Registering runs orca bot tools add; one bot can hold several hosts. Tool",
+  register: "Register",
+  unregister: "Remove",
+  registered: "Registered",
+  confirmRegister: "Register with {bot}",
+  confirmUnregister: "Remove from {bot}",
+  confirmCommand: "Runs:",
+  cancel: "Cancel",
+  confirm: "Confirm",
+  follows: "Followed sessions",
+  followsEmpty: "None. A session is followed after an Orca bot calls dsh_send.",
+  unfollow: "Unfollow",
+  outbox: "Recent callbacks",
+  outboxEmpty: "None.",
+  queued: "Queued",
+  sent: "Delivered",
+  failed: "Failed",
+  loading: "Loading\u2026",
+  botsError: "Could not read Orca bots: "
+};
 var css = `
-.odb{padding:24px;max-width:760px;overflow:auto;height:100%;box-sizing:border-box;font-size:13px}
-.odb h2{font-size:18px;margin:8px 0 4px}.odb h3{font-size:14px;margin:20px 0 8px}
-.odb p{color:var(--text-secondary,#888);margin:4px 0}
-.odb code{font-size:12px;word-break:break-all}
-.odb ul{list-style:none;padding:0;margin:0}
-.odb li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border,#8883)}
-.odb li span.grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.odb button{cursor:pointer}.odb .err{color:#d33}.odb .ok{color:#2a8}
-.odb-icon{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:0;background:none;color:inherit;cursor:pointer}
+.odb{display:flex;flex-direction:column;gap:24px}
+.odb section{display:flex;flex-direction:column;gap:8px}
+.odb h4{margin:0;font-size:14px;font-weight:600}
+.odb p{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.odb ul{list-style:none;margin:0;padding:0}
+.odb li{display:flex;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid var(--dsw-alias-separator-primary,#8883);font-size:13px}
+.odb .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.odb code{font-size:12px;overflow-wrap:anywhere}
+.odb .muted{color:var(--dsw-alias-label-secondary)}
+.odb .bad{color:var(--dsw-alias-label-danger,#d33)}
 `;
-function Icon() {
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", { width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round", "aria-hidden": "true", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "6", cy: "12", r: "3" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "18", cy: "12", r: "3" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M9 12h6" })
-  ] });
+var fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
+function createConfigForm(scope) {
+  const form = new import_dsh_client_ui_primitives.SettingsFormModel(scope, FIELDS.map((name) => (0, import_dsh_client_ui_primitives.settingsTextField)(name)));
+  const store = form.bind(() => ({ ...form.shell(), ...Object.fromEntries(FIELDS.map((name) => [name, form.field(name)])) }));
+  return { inject: () => ({ hooks: { bridgeForm: store }, ...form.actions() }), dispose: () => form.dispose() };
 }
-function Settings({ remote, back }) {
+function Status({ remote, t }) {
   const [data, setData] = (0, import_react.useState)(null);
   const [error62, setError] = (0, import_react.useState)("");
   const [busy, setBusy] = (0, import_react.useState)(false);
+  const [confirm, setConfirm] = (0, import_react.useState)(null);
   const refresh = (0, import_react.useCallback)(() => remote("snapshot").then((value) => {
     setData(value);
     setError("");
@@ -19876,8 +19960,8 @@ function Settings({ remote, back }) {
     const timer = setInterval(refresh, 5e3);
     return () => clearInterval(timer);
   }, [refresh]);
-  const act = async (request, question) => {
-    if (question && !window.confirm(question)) return;
+  const act = async (request) => {
+    setConfirm(null);
     setBusy(true);
     try {
       await remote("action", request);
@@ -19888,61 +19972,103 @@ function Settings({ remote, back }) {
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", { className: "odb", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("style", { children: css }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: back, children: "\u2190 \u8FD4\u56DE\u5BF9\u8BDD" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "Orca \u2194 DSH Bridge" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "Orca bot \u901A\u8FC7 MCP \u8C03\u7528 DSH\uFF1B\u8DDF\u968F\u7684\u4F1A\u8BDD\u5728\u6BCF\u8F6E\u7ED3\u675F\u3001\u5BA1\u6279\u548C\u63D0\u95EE\u65F6\u56DE\u8C03\u5230\u53D1\u8D77\u7684 Orca \u5BF9\u8BDD\u3002" }),
-    error62 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "err", role: "alert", children: error62 }),
-    !data && !error62 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", children: "\u6B63\u5728\u8BFB\u53D6\u2026" }),
-    data && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u6CE8\u518C\u5230 Orca bot" }),
+  if (!data) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", className: error62 ? "bad" : "", children: error62 || t("loading") });
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    error62 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { className: "bad", role: "alert", children: error62 }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", { children: t("bots") }),
       /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-        "\u672C\u5BBF\u4E3B\uFF1A",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: data.host }),
-        "\u3002\u6CE8\u518C\u4F1A\u6267\u884C ",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: "orca bot tools add" }),
-        "\uFF0C\u628A\u4E0B\u9762\u7684\u547D\u4EE4\u4EE5 ",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: data.toolName }),
-        " \u52A0\u4E3A\u8BE5 bot \u7684 MCP \u5DE5\u5177\uFF1B\u540C\u4E00\u4E2A bot \u53EF\u4EE5\u540C\u65F6\u6CE8\u518C\u591A\u4E2A\u5BBF\u4E3B\u3002"
+        t("botsHint"),
+        " ",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: data.toolName })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: data.command }) }),
-      data.botsError && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { className: "err", children: [
-        "\u8BFB\u53D6 Orca bot \u5931\u8D25\uFF1A",
+      data.botsError && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { className: "bad", children: [
+        t("botsError"),
         data.botsError
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: data.bots.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "grow", title: bot.specialty, children: bot.name }),
-        bot.registered ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "ok", children: "\u5DF2\u6CE8\u518C" }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: busy, onClick: () => act({ type: "unregister", bot: bot.name }, `\u4ECE ${bot.name} \u79FB\u9664 ${data.toolName}\uFF1F`), children: "\u79FB\u9664" })
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: busy, onClick: () => act(
-          { type: "register", bot: bot.name },
-          `\u5C06 ${data.toolName} \u6CE8\u518C\u4E3A ${bot.name} \u7684 MCP \u5DE5\u5177\uFF1F
-
-${data.command}`
-        ), children: "\u6CE8\u518C" })
-      ] }, bot.name)) }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u8DDF\u968F\u4E2D\u7684\u4F1A\u8BDD" }),
-      !data.follows.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u6682\u65E0\u3002Orca bot \u8C03\u7528 dsh_send \u540E\u81EA\u52A8\u8DDF\u968F\u3002" }),
+        bot.registered && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "muted", children: t("registered") }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+          import_dsh_client_ui_primitives.Button,
+          {
+            size: "sm",
+            variant: "outline",
+            disabled: busy,
+            onClick: () => setConfirm({ type: bot.registered ? "unregister" : "register", bot: bot.name }),
+            children: t(bot.registered ? "unregister" : "register")
+          }
+        )
+      ] }, bot.name)) })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", { children: t("follows") }),
+      !data.follows.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: t("followsEmpty") }),
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: data.follows.map((f) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { className: "grow", children: [
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: f.sessionId }),
-          " \u2192 Orca ",
+          " \u2192 ",
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: f.orcaSessionId })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: busy, onClick: () => act({ type: "unfollow", sessionId: f.sessionId }), children: "\u53D6\u6D88\u8DDF\u968F" })
-      ] }, f.sessionId)) }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u6700\u8FD1\u56DE\u8C03" }),
-      !data.outbox.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u6682\u65E0\u3002" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.Button, { size: "sm", variant: "ghost", disabled: busy, onClick: () => act({ type: "unfollow", sessionId: f.sessionId }), children: t("unfollow") })
+      ] }, f.sessionId)) })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", { children: t("outbox") }),
+      !data.outbox.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: t("outboxEmpty") }),
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: [...data.outbox].reverse().map((entry) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "grow", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: entry.key }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: entry.status === "failed" ? "err" : entry.status === "sent" ? "ok" : "", title: entry.error, children: STATUS[entry.status] ?? entry.status })
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: entry.status === "failed" ? "bad" : "muted", title: entry.error, children: t(entry.status) })
       ] }, entry.key)) })
-    ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      import_dsh_client_ui_primitives.Modal,
+      {
+        open: confirm !== null,
+        onClose: () => setConfirm(null),
+        closeLabel: t("cancel"),
+        title: confirm ? fill(t(confirm.type === "register" ? "confirmRegister" : "confirmUnregister"), { bot: confirm.bot }) : "",
+        footer: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.Button, { variant: "outline", onClick: () => setConfirm(null), children: t("cancel") }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.Button, { variant: "primary", autoFocus: true, onClick: () => act(confirm), children: t("confirm") })
+        ] }),
+        children: confirm && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+          t("confirmCommand"),
+          " ",
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: confirm.type === "register" ? `orca bot tools add "${data.command}" --name ${data.toolName} --bot ${confirm.bot}` : `orca bot tools rm ${data.toolName} --bot ${confirm.bot}` })
+        ] })
+      }
+    )
   ] });
 }
-var inject = ["slots", "remote", "layout"];
+function RowPage(props) {
+  const { t } = props;
+  const state = props.useBridgeForm((value) => value);
+  if (props.view === "summary") return t("summary");
+  const disabled = !state.writable || state.saving;
+  const labels = { unavailable: t("unavailable"), readOnly: t("readOnly"), saveFailed: t("saveFailed"), save: t("save"), saving: t("saving") };
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "odb", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("style", { children: css }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.SettingsForm, { labels, state, onSave: props.save, onDiscard: props.discard, children: FIELDS.map((name) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      import_dsh_client_ui_primitives.SettingsValueField,
+      {
+        id: `plugin-config-orca-dsh-bridge-${name}`,
+        label: t(name),
+        hint: t(`${name}Hint`),
+        overriddenLabel: t("overridden"),
+        resetLabel: t("reset"),
+        invalidLabel: t("invalid"),
+        disabled,
+        ...state[name],
+        onEdit: (text) => props.edit(name, text),
+        onReset: () => props.resetField(name)
+      },
+      name
+    )) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Status, { remote: props.remote, t })
+  ] });
+}
+var inject = ["slots", "remote", "locale", "configForms"];
 function apply(ctx) {
   let mount;
   const remote = async (method, ...args) => {
@@ -19954,23 +20080,17 @@ function apply(ctx) {
       throw error62;
     }
     const result = await ctx.get("remote.orcaDshBridge")[method](...args);
-    if (!result.ok) throw new Error(`${result.error?.code || "\u8BF7\u6C42\u5931\u8D25"}\uFF1A${result.error?.message || "\u6865\u63A5\u670D\u52A1\u672A\u8FD4\u56DE\u7ED3\u679C"}`);
+    if (!result.ok) throw new Error(`${result.error?.code || "ERROR"}: ${result.error?.message || ""}`);
     return result.value;
   };
-  const face = () => ({
-    remote,
-    open: () => ctx.layout.selectPanel(PANEL_ID),
-    back: () => ctx.layout.selectPanel(null)
-  });
-  ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({
-    name: "sidebar.footer.action",
-    id: PANEL_ID,
-    order: 10,
-    inject: face
-  }, ({ open: open2 }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { type: "button", className: "odb-icon", onClick: open2, title: "Orca \u2194 DSH Bridge", "aria-label": "\u6253\u5F00 Orca \u2194 DSH Bridge", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("style", { children: css }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, {})
-  ] })));
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: PANEL_ID, inject: face }, Settings));
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), "orca-dsh-bridge: dictionaries");
+  const form = createConfigForm(ctx.configForms.get(ROW));
+  ctx.effect(() => () => form.dispose(), "orca-dsh-bridge: config form");
+  ctx.slots.inject("plugins.row.config", () => ctx.slots.register({
+    name: "plugins.row.config",
+    key: ROW_KEY,
+    locale: NS,
+    inject: () => ({ ...form.inject(), remote })
+  }, RowPage));
 }
 return module.exports;}});

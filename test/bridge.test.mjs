@@ -127,3 +127,24 @@ test('host label comes from hostLabel, else the DSH_HOME folder name', () => {
   assert.equal(hostLabel('Buddy Web', '/Users/me/.dsh'), 'buddy-web');
   assert.equal(hostLabel('', '/'), 'dsh');
 });
+
+test('a rename re-registers the bots this host registered', () => withBridge(async ({ bridge }) => {
+  const calls = [];
+  const orca = {
+    async register(bot, name, command) { calls.push(['add', bot, name, command]); if (bot === 'broken') throw new Error('no'); },
+    async unregister(bot, name) { calls.push(['rm', bot, name]); },
+  };
+  assert.deepEqual(await bridge.migrateRegistrations(orca, 'orca-dsh-bridge-dsh', 'cmd'), []);
+  await bridge.recordRegistration('执政官', true);
+  await bridge.recordRegistration('broken', true);
+  await bridge.recordRegistration('gone', true);
+  await bridge.recordRegistration('gone', false);
+  assert.deepEqual(await bridge.migrateRegistrations(orca, 'orca-dsh-bridge-dsh', 'cmd'), ['执政官', 'broken']);
+  assert.deepEqual(calls, [], 'nothing changed, nothing to move');
+  assert.deepEqual(await bridge.migrateRegistrations(orca, 'orca-dsh-bridge-buddy', 'cmd'), ['执政官']);
+  assert.deepEqual(calls, [
+    ['rm', '执政官', 'orca-dsh-bridge-dsh'], ['add', '执政官', 'orca-dsh-bridge-buddy', 'cmd'],
+    ['rm', 'broken', 'orca-dsh-bridge-dsh'], ['add', 'broken', 'orca-dsh-bridge-buddy', 'cmd'],
+  ]);
+  assert.deepEqual(bridge.state.registration, { toolName: 'orca-dsh-bridge-buddy', command: 'cmd', bots: ['执政官'] });
+}));

@@ -1,7 +1,9 @@
 # 更新记录
 
-## Unreleased
+## 0.3.0 — 宿主标识与官方配置页
 
+- 配置页改用 DSH 官方方式：注册到 **插件** 页本插件那一行的 `plugins.row.config`，用 `@deepseek-ai/dsh-client-ui-primitives` 的 `SettingsForm`、`SettingsValueField`、`Button`、`Modal` 渲染，配置通过宿主的 `configForms` 读写。移除侧栏图标和独立面板。
+- 宿主标识或命令变化后，本宿主注册过的 bot 自动换成新工具名重新注册。
 - 新增宿主标识 `hostLabel`，默认取 `DSH_HOME` 目录名。bot 工具名改为 `orca-dsh-bridge-<宿主标识>`，回调和 `dsh_health` 带上宿主，同一个 bot 可同时注册 Mozi 和 AI Buddy。按旧名 `orca-dsh-bridge` 注册过的 bot 需在面板重新注册，并用 `orca bot tools rm orca-dsh-bridge` 移除旧项。
 - 重新构建 `dist/host.mjs`，补上原生交互流超时修复。
 
