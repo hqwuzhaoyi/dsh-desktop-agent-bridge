@@ -6,6 +6,7 @@
 - `stateDirectory` 不在配置页编辑：锁、端点和已注册命令都依赖它，运行中无法安全切换。
 - 按 DSH 约定登记本插件自带配置页（`settings.configure({ auto: false })`）。
 - 去掉 npm 发布时被判为无效的 `bin` 字段。
+- `dsh_sessions` 返回会话标题；新增 `query`，按标题（不分大小写的子串）或对话内容（DSH 桌面端自带搜索）查找会话。
 
 - 发布到 npm：按包名 `orca-dsh-bridge` 安装后，DSH 插件页可以检测并更新新版本。
 

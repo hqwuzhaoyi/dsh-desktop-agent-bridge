@@ -42,7 +42,7 @@ Mozi 和 AI Buddy 可以都装插件，并注册给同一个 bot。两边的状�
 | --- | --- |
 | `dsh_health` | 宿主是否在线 |
 | `dsh_catalog` | 新建会话可用的工作区、能力包、模型 |
-| `dsh_sessions` | 分页列出本机所有会话：所有工作区、运行中、历史、子会话 |
+| `dsh_sessions` | 分页列出本机所有会话（含标题）：所有工作区、运行中、历史、子会话；`query` 按标题或对话内容查找 |
 | `dsh_read` | 分页读取一个会话的对话和问答 |
 | `dsh_send` | 发消息；省略 `sessionId` 时在 `workspaceId` 新建会话。发送后会话跟随当前 Orca 对话 |
 | `dsh_status` | 是否运行、是否跟随、待回答的审批和提问 |

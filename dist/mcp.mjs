@@ -36652,6 +36652,7 @@ var VERSION = "0.3.1";
 var id = external_exports.string().min(1).max(200);
 var listSchema = external_exports.object({
   cwd: external_exports.string().min(1).max(8192).optional().describe("\u53EA\u5217\u51FA\u6B64\u5DE5\u4F5C\u76EE\u5F55\u4E0B\u7684\u4F1A\u8BDD"),
+  query: external_exports.string().trim().min(1).max(500).optional().describe("\u6309\u6807\u9898\uFF08\u4E0D\u5206\u5927\u5C0F\u5199\u7684\u5B50\u4E32\uFF09\u6216\u5BF9\u8BDD\u5185\u5BB9\u67E5\u627E\uFF0C\u4F8B\u5982\u300C\u8BE2\u4EF7\u300D"),
   after: external_exports.object({ createdAt: external_exports.number(), sessionId: id }).strict().optional().describe("\u4E0A\u4E00\u9875\u8FD4\u56DE\u7684 next"),
   limit: external_exports.number().int().min(1).max(100).default(50)
 }).strict();
@@ -36773,7 +36774,7 @@ function createMcpServer(call, orcaSessionId2) {
   const { orcaSessionId: _, ...sendShape } = sendBase.shape;
   tool("dsh_health", "\u68C0\u67E5 DSH \u684C\u9762\u5BBF\u4E3B\u662F\u5426\u5728\u7EBF\u3002", {}, "health", readOnly);
   tool("dsh_catalog", "\u5217\u51FA\u65B0\u5EFA\u4F1A\u8BDD\u53EF\u7528\u7684\u5DE5\u4F5C\u533A\u3001\u80FD\u529B\u5305\u548C\u6A21\u578B\u3002", {}, "catalog", readOnly);
-  tool("dsh_sessions", "\u5206\u9875\u5217\u51FA\u672C\u673A\u6240\u6709 DSH \u4F1A\u8BDD\uFF1A\u6240\u6709\u5DE5\u4F5C\u533A\u3001\u8FD0\u884C\u4E2D\u3001\u5386\u53F2\u548C\u5B50\u4F1A\u8BDD\u3002", listSchema.shape, "sessions", readOnly);
+  tool("dsh_sessions", "\u5206\u9875\u5217\u51FA\u672C\u673A\u6240\u6709 DSH \u4F1A\u8BDD\uFF08\u542B\u6807\u9898\uFF09\uFF1A\u6240\u6709\u5DE5\u4F5C\u533A\u3001\u8FD0\u884C\u4E2D\u3001\u5386\u53F2\u548C\u5B50\u4F1A\u8BDD\u3002\u4F20 query \u6309\u6807\u9898\u6216\u5BF9\u8BDD\u5185\u5BB9\u67E5\u627E\u3002", listSchema.shape, "sessions", readOnly);
   tool("dsh_read", "\u5206\u9875\u8BFB\u53D6\u4F1A\u8BDD\u5BF9\u8BDD\uFF0C\u4ECE\u6700\u65B0\u9875\u5F00\u59CB\uFF1B\u5411\u524D\u7FFB\u9875\u65F6\u6CBF\u7528 throughSeq \u5E76\u4F20 nextBeforeSeq\u3002", readSchema.shape, "read", readOnly);
   tool(
     "dsh_send",

@@ -39,7 +39,7 @@ export function createMcpServer(call, orcaSessionId) {
   const { orcaSessionId: _, ...sendShape } = sendBase.shape;
   tool('dsh_health', '检查 DSH 桌面宿主是否在线。', {}, 'health', readOnly);
   tool('dsh_catalog', '列出新建会话可用的工作区、能力包和模型。', {}, 'catalog', readOnly);
-  tool('dsh_sessions', '分页列出本机所有 DSH 会话：所有工作区、运行中、历史和子会话。', listSchema.shape, 'sessions', readOnly);
+  tool('dsh_sessions', '分页列出本机所有 DSH 会话（含标题）：所有工作区、运行中、历史和子会话。传 query 按标题或对话内容查找。', listSchema.shape, 'sessions', readOnly);
   tool('dsh_read', '分页读取会话对话，从最新页开始；向前翻页时沿用 throughSeq 并传 nextBeforeSeq。', readSchema.shape, 'read', readOnly);
   tool('dsh_send',
     '向 DSH 会话发消息；省略 sessionId 时在 workspaceId 新建会话。发送后该会话跟随当前 Orca 对话：每轮结束、审批和提问都会回调到这里。重试同一请求保持 requestId 不变。',

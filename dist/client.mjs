@@ -19766,6 +19766,7 @@ var PACKAGE_NAME = "orca-dsh-bridge";
 var id = external_exports.string().min(1).max(200);
 var listSchema = external_exports.object({
   cwd: external_exports.string().min(1).max(8192).optional().describe("\u53EA\u5217\u51FA\u6B64\u5DE5\u4F5C\u76EE\u5F55\u4E0B\u7684\u4F1A\u8BDD"),
+  query: external_exports.string().trim().min(1).max(500).optional().describe("\u6309\u6807\u9898\uFF08\u4E0D\u5206\u5927\u5C0F\u5199\u7684\u5B50\u4E32\uFF09\u6216\u5BF9\u8BDD\u5185\u5BB9\u67E5\u627E\uFF0C\u4F8B\u5982\u300C\u8BE2\u4EF7\u300D"),
   after: external_exports.object({ createdAt: external_exports.number(), sessionId: id }).strict().optional().describe("\u4E0A\u4E00\u9875\u8FD4\u56DE\u7684 next"),
   limit: external_exports.number().int().min(1).max(100).default(50)
 }).strict();

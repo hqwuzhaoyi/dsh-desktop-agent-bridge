@@ -66,13 +66,40 @@ export function createDsh(ctx) {
     };
   }
 
-  async function listSessions({ cwd, after, limit = 50 }) {
-    const rows = (await sessionQuery().listSessions()).filter(({ header }) => (!cwd || header.cwd === cwd) &&
+  async function titles(query, ids) {
+    if (!query.readTitleSnapshots || !ids.length) return new Map();
+    const results = await query.readTitleSnapshots(ids);
+    return new Map(results.flatMap(result => result.status === 'fulfilled' && result.value.title
+      ? [[result.value.session.id, result.value.title]] : []));
+  }
+
+  /** Sessions whose visible messages match, via the desktop's own search; empty when the host has no search backend. */
+  async function contentHits(search) {
+    try {
+      return new Map((await invoke('session', 'search', { request: { query: search } })).items
+        .map(({ sessionId, snippet }) => [sessionId, snippet]));
+    } catch {
+      return new Map();
+    }
+  }
+
+  async function listSessions({ cwd, query: search, after, limit = 50 }) {
+    const query = sessionQuery();
+    let rows = (await query.listSessions()).filter(({ header }) => (!cwd || header.cwd === cwd) &&
       (!after || header.createdAt < after.createdAt ||
         (header.createdAt === after.createdAt && header.id.localeCompare(after.sessionId) > 0)));
+    let named, hits = new Map();
+    if (search) {
+      const needle = search.toLowerCase();
+      [named, hits] = await Promise.all([titles(query, rows.map(row => row.header.id)), contentHits(search)]);
+      rows = rows.filter(({ header }) => named.get(header.id)?.toLowerCase().includes(needle) || hits.has(header.id));
+    } else {
+      named = await titles(query, rows.slice(0, limit).map(row => row.header.id));
+    }
     const sessions = rows.slice(0, limit).map(({ header, live }) => ({
-      sessionId: header.id, cwd: header.cwd, parentSession: header.parentSession, origin: header.origin,
-      createdAt: header.createdAt, live,
+      sessionId: header.id, title: named.get(header.id), cwd: header.cwd, parentSession: header.parentSession,
+      origin: header.origin, createdAt: header.createdAt, live,
+      ...(hits.has(header.id) ? { snippet: hits.get(header.id) } : {}),
     }));
     const last = sessions.at(-1);
     return { sessions, next: rows.length > limit ? { createdAt: last.createdAt, sessionId: last.sessionId } : null };

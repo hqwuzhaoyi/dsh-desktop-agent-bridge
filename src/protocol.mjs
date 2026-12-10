@@ -8,6 +8,7 @@ const id = z.string().min(1).max(200);
 
 export const listSchema = z.object({
   cwd: z.string().min(1).max(8192).optional().describe('只列出此工作目录下的会话'),
+  query: z.string().trim().min(1).max(500).optional().describe('按标题（不分大小写的子串）或对话内容查找，例如「询价」'),
   after: z.object({ createdAt: z.number(), sessionId: id }).strict().optional().describe('上一页返回的 next'),
   limit: z.number().int().min(1).max(100).default(50),
 }).strict();
