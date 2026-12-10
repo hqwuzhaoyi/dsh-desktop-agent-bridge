@@ -79,36 +79,107 @@ function createDsh(ctx) {
     const results = await query.readTitleSnapshots(ids);
     return new Map(results.flatMap((result) => result.status === "fulfilled" && result.value.title ? [[result.value.session.id, result.value.title]] : []));
   }
-  async function contentHits(search) {
+  async function optional2(method, request, empty) {
     try {
-      return new Map((await invoke("session", "search", { request: { query: search } })).items.map(({ sessionId, snippet }) => [sessionId, snippet]));
+      return await invoke("session", method, { request });
     } catch {
-      return /* @__PURE__ */ new Map();
+      return empty;
     }
   }
-  async function listSessions({ cwd, query: search, after, limit = 50 }) {
+  async function listSessions({ cwd, query: search, includeBlank = false, after, limit = 50 }) {
     const query = sessionQuery();
-    let rows = (await query.listSessions()).filter(({ header }) => (!cwd || header.cwd === cwd) && (!after || header.createdAt < after.createdAt || header.createdAt === after.createdAt && header.id.localeCompare(after.sessionId) > 0));
-    let named, hits = /* @__PURE__ */ new Map();
+    const [records, summaries, hits] = await Promise.all([
+      query.listSessions(),
+      optional2("list", {}, { items: [] }),
+      search ? optional2("search", { query: search }, { items: [] }) : { items: [] }
+    ]);
+    const summary = new Map(summaries.items.map((item) => [item.sessionId, item]));
+    const snippets = new Map(hits.items.map(({ sessionId, snippet }) => [sessionId, snippet]));
+    let rows = records.map(({ header, live }) => {
+      const item = summary.get(header.id);
+      return {
+        sessionId: header.id,
+        cwd: header.cwd,
+        parentSession: header.parentSession,
+        origin: header.origin,
+        depth: header.delegationDepth ?? 0,
+        preset: header.agentPreset,
+        forked: header.isSeeded,
+        createdAt: header.createdAt,
+        updatedAt: item?.updatedAt ?? header.createdAt,
+        lastPromptAt: item?.projections?.values?.sessionListMetadata?.lastPromptAt ?? void 0,
+        running: item?.running ?? false,
+        blank: item?.blank,
+        live
+      };
+    }).filter((row) => (!cwd || row.cwd === cwd) && (includeBlank || row.blank !== true) && (!after || row.updatedAt < after.updatedAt || row.updatedAt === after.updatedAt && row.sessionId.localeCompare(after.sessionId) > 0)).sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId));
+    let named;
     if (search) {
       const needle = search.toLowerCase();
-      [named, hits] = await Promise.all([titles(query, rows.map((row) => row.header.id)), contentHits(search)]);
-      rows = rows.filter(({ header }) => named.get(header.id)?.toLowerCase().includes(needle) || hits.has(header.id));
+      named = await titles(query, rows.map((row) => row.sessionId));
+      rows = rows.filter((row) => named.get(row.sessionId)?.toLowerCase().includes(needle) || snippets.has(row.sessionId));
     } else {
-      named = await titles(query, rows.slice(0, limit).map((row) => row.header.id));
+      named = await titles(query, rows.slice(0, limit).map((row) => row.sessionId));
     }
-    const sessions = rows.slice(0, limit).map(({ header, live }) => ({
+    const sessions = rows.slice(0, limit).map((row) => ({
+      ...row,
+      title: named.get(row.sessionId),
+      ...snippets.has(row.sessionId) ? { snippet: snippets.get(row.sessionId) } : {}
+    }));
+    const last = sessions.at(-1);
+    return { sessions, next: rows.length > limit ? { updatedAt: last.updatedAt, sessionId: last.sessionId } : null };
+  }
+  const clip = (value, max = 4e3) => typeof value === "string" && value.length > max ? `${value.slice(0, max)}\u2026\uFF08\u622A\u65AD\uFF0C\u539F\u957F ${value.length}\uFF09` : value;
+  const compact = (value) => JSON.parse(JSON.stringify(value, (_, v) => clip(v)));
+  async function findEvents({ sessionId, query: search, types, fromSeq, toSeq, limit = 30 }) {
+    const query = sessionQuery();
+    const filters = [
+      ...types ? [{ kind: "type", values: types }] : [],
+      ...fromSeq !== void 0 || toSeq !== void 0 ? [{ kind: "seq", ...fromSeq === void 0 ? {} : { from: fromSeq }, ...toSeq === void 0 ? {} : { to: toSeq } }] : []
+    ];
+    let items;
+    if (search && query.searchEvents) {
+      try {
+        items = (await query.searchEvents({ sessionId, query: search, filters, limit })).items.map(({ seq, type, time: time3, snippet }) => ({ seq, type, time: time3, snippet }));
+      } catch (error62) {
+        if (error62?.code !== "SESSION_QUERY_SEARCH_DISABLED") throw error62;
+      }
+    }
+    if (!items) {
+      if (!query.filterEvents) fail("This host cannot filter session events.");
+      const documents = await query.filterEvents(sessionId, [...filters, ...search ? [{ kind: "text", text: search }] : []]);
+      items = documents.slice(-limit).reverse().map(({ seq, type, time: time3, text: text2 }) => ({ seq, type, time: time3, snippet: clip(text2, 240) }));
+    }
+    return { sessionId, events: items };
+  }
+  async function readEvent({ sessionId, seq, before = 2, after = 2 }) {
+    const query = sessionQuery();
+    if (!query.readEvent) fail("This host cannot read single events.");
+    const window = await query.readEvent({ sessionId, seq, before, after });
+    return compact({ sessionId, target: window.target, events: window.events, startSeq: window.startSeq, endSeq: window.endSeq });
+  }
+  async function traceSession(sessionId) {
+    const query = sessionQuery();
+    if (!query.traceSession) fail("This host cannot trace sessions.");
+    const trace = await query.traceSession(sessionId);
+    const ids = [trace.target, ...trace.ancestors].map((record2) => record2.header.id);
+    const walk = (nodes) => nodes.flatMap((node2) => [node2.session.header.id, ...walk(node2.descendants)]);
+    const named = await titles(query, [...ids, ...walk(trace.descendants)]);
+    const brief = ({ header }) => ({
       sessionId: header.id,
       title: named.get(header.id),
       cwd: header.cwd,
-      parentSession: header.parentSession,
       origin: header.origin,
-      createdAt: header.createdAt,
-      live,
-      ...hits.has(header.id) ? { snippet: hits.get(header.id) } : {}
-    }));
-    const last = sessions.at(-1);
-    return { sessions, next: rows.length > limit ? { createdAt: last.createdAt, sessionId: last.sessionId } : null };
+      depth: header.delegationDepth ?? 0,
+      createdAt: header.createdAt
+    });
+    const tree = (nodes) => nodes.map((node2) => ({ ...brief(node2.session), children: tree(node2.descendants) }));
+    return {
+      session: brief(trace.target),
+      ancestors: trace.ancestors.map(brief),
+      children: tree(trace.descendants),
+      complete: trace.complete
+    };
   }
   async function readSession({ sessionId, throughSeq, beforeSeq, limit = 50 }) {
     const query = sessionQuery();
@@ -291,7 +362,7 @@ function createDsh(ctx) {
     }
     await peer.dispose();
   }
-  return { catalog, listSessions, readSession, createSession, prompt, cancel, running, watchInteractions, pending, respond, dispose };
+  return { catalog, listSessions, findEvents, readEvent, traceSession, readSession, createSession, prompt, cancel, running, watchInteractions, pending, respond, dispose };
 }
 
 // src/orca.mjs
@@ -20319,8 +20390,24 @@ var id = external_exports.string().min(1).max(200);
 var listSchema = external_exports.object({
   cwd: external_exports.string().min(1).max(8192).optional().describe("\u53EA\u5217\u51FA\u6B64\u5DE5\u4F5C\u76EE\u5F55\u4E0B\u7684\u4F1A\u8BDD"),
   query: external_exports.string().trim().min(1).max(500).optional().describe("\u6309\u6807\u9898\uFF08\u4E0D\u5206\u5927\u5C0F\u5199\u7684\u5B50\u4E32\uFF09\u6216\u5BF9\u8BDD\u5185\u5BB9\u67E5\u627E\uFF0C\u4F8B\u5982\u300C\u8BE2\u4EF7\u300D"),
-  after: external_exports.object({ createdAt: external_exports.number(), sessionId: id }).strict().optional().describe("\u4E0A\u4E00\u9875\u8FD4\u56DE\u7684 next"),
+  includeBlank: external_exports.boolean().default(false).describe("\u662F\u5426\u5305\u542B\u4ECE\u672A\u53D1\u8FC7\u6D88\u606F\u7684\u7A7A\u4F1A\u8BDD"),
+  after: external_exports.object({ updatedAt: external_exports.number(), sessionId: id }).strict().optional().describe("\u4E0A\u4E00\u9875\u8FD4\u56DE\u7684 next"),
   limit: external_exports.number().int().min(1).max(100).default(50)
+}).strict();
+var eventType = external_exports.string().min(1).max(100);
+var eventsSchema = external_exports.object({
+  sessionId: id,
+  query: external_exports.string().trim().min(1).max(500).optional().describe("\u5728\u672C\u4F1A\u8BDD\u5185\u6309\u5185\u5BB9\u67E5\u627E"),
+  types: external_exports.array(eventType).min(1).max(20).optional().describe("\u53EA\u8981\u8FD9\u4E9B\u4E8B\u4EF6\u7C7B\u578B\uFF0C\u4F8B\u5982 user/message\u3001assistant/message\u3001tool/call\u3001tool/result"),
+  fromSeq: external_exports.number().int().nonnegative().optional(),
+  toSeq: external_exports.number().int().nonnegative().optional(),
+  limit: external_exports.number().int().min(1).max(100).default(30)
+}).strict();
+var eventSchema = external_exports.object({
+  sessionId: id,
+  seq: external_exports.number().int().nonnegative(),
+  before: external_exports.number().int().min(0).max(20).default(2).describe("\u76EE\u6807\u4E8B\u4EF6\u4E4B\u524D\u5E26\u51E0\u6761"),
+  after: external_exports.number().int().min(0).max(20).default(2).describe("\u76EE\u6807\u4E8B\u4EF6\u4E4B\u540E\u5E26\u51E0\u6761")
 }).strict();
 var readSchema = external_exports.object({
   sessionId: id,
@@ -20486,6 +20573,9 @@ function apply(ctx, config2) {
         catalog: () => dsh.catalog(),
         sessions: (params) => dsh.listSessions(listSchema.parse(params)),
         read: (params) => dsh.readSession(readSchema.parse(params)),
+        events: (params) => dsh.findEvents(eventsSchema.parse(params)),
+        event: (params) => dsh.readEvent(eventSchema.parse(params)),
+        trace: (params) => dsh.traceSession(sessionSchema.parse(params).sessionId),
         send: (params) => bridge.send(sendSchema.parse(params)),
         status: (params) => bridge.status(sessionSchema.parse(params).sessionId),
         answer: (params) => bridge.answer(answerSchema.parse(params)),
