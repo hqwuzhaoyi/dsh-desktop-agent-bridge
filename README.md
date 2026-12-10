@@ -24,12 +24,12 @@ Orca bot 对话 ──(stdio MCP: dsh_*)──▶ 插件 ──▶ DSH 原生会
 2. 在侧栏 **插件** 中打开 `orca-dsh-bridge`，进入 `orca-dsh-bridge` 这一行的 **配置** 页。在 **Orca bot** 列表里对要用的 bot 点 **注册**，确认后插件执行 `orca bot tools add`，把本插件的 stdio MCP 以 `orca-dsh-bridge-<宿主标识>` 加为这个 bot 的工具。
 3. 在该 bot 的对话里让它调用 `dsh_health`，返回版本号就说明连通了。
 
-不需要其他配置。同一个配置页上方是插件设置，用 DSH 官方的设置表单编辑，点 **保存** 后生效。三项一般保持默认：
+不需要其他配置。同一个配置页上方是插件设置，用 DSH 官方的设置表单编辑，前两项在这里编辑，点 **保存** 后立即生效，不重启插件。三项一般保持默认：
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
 | `hostLabel` | 空：取 `DSH_HOME` 目录名 | 宿主标识，决定 bot 工具名并写在回调里。Mozi 默认 `mozi-desktop`，AI Buddy 默认 `dsh`。改名后，本宿主注册过的 bot 会自动换成新工具名 |
-| `stateDirectory` | `$DSH_HOME/orca-dsh-bridge` | 跟随关系、回调队列和本机连接信息 |
+| `stateDirectory` | `$DSH_HOME/orca-dsh-bridge` | 跟随关系、回调队列和本机连接信息。不在配置页里，需要改时编辑 profile 的 `cordis.yml` 并重启宿主 |
 | `orcaCli` | `orca` | 自动补上 `/usr/local/bin`、`/opt/homebrew/bin`、`~/.local/bin` 再查找 |
 
 ### 两个宿主
@@ -42,8 +42,11 @@ Mozi 和 AI Buddy 可以都装插件，并注册给同一个 bot。两边的状�
 | --- | --- |
 | `dsh_health` | 宿主是否在线 |
 | `dsh_catalog` | 新建会话可用的工作区、能力包、模型 |
-| `dsh_sessions` | 分页列出本机所有会话：所有工作区、运行中、历史、子会话 |
+| `dsh_sessions` | 分页列出本机所有会话，按最近活跃排序：标题、最近发消息时间、是否运行中、子会话层级、能力包、是否分叉。`query` 按标题或对话内容查找；默认不含空会话（`includeBlank`） |
 | `dsh_read` | 分页读取一个会话的对话和问答 |
+| `dsh_events` | 在一个会话内按内容、事件类型或 seq 范围查找事件 |
+| `dsh_event` | 一个事件的完整内容及前后几条（长文本截断到 4000 字） |
+| `dsh_trace` | 会话树：祖先链和派生的子会话 |
 | `dsh_send` | 发消息；省略 `sessionId` 时在 `workspaceId` 新建会话。发送后会话跟随当前 Orca 对话 |
 | `dsh_status` | 是否运行、是否跟随、待回答的审批和提问 |
 | `dsh_answer` | 回答审批或提问 |

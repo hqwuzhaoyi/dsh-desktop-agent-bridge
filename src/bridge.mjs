@@ -31,7 +31,7 @@ const MAX_ATTEMPTS = 20;
  */
 export class Bridge {
   constructor(dsh, orca, directory, host = 'dsh') {
-    this.host = host;
+    this.host = typeof host === 'function' ? host : () => host;
     this.dsh = dsh;
     this.orca = orca;
     this.file = join(directory, 'state.json');
@@ -123,6 +123,7 @@ export class Bridge {
   /** After the tool name or command changes, re-register the bots registered under the old ones. */
   async migrateRegistrations(orca, toolName, command, warn = () => {}) {
     const previous = this.state.registration ?? { bots: [] };
+    if (previous.toolName === toolName && previous.command === command) return previous.bots;
     const moved = [];
     if (previous.toolName && (previous.toolName !== toolName || previous.command !== command)) {
       for (const bot of previous.bots ?? []) {
@@ -177,7 +178,8 @@ export class Bridge {
 
   async enqueue(sessionId, key, lines) {
     if (this.state.outbox.some(entry => entry.key === key)) return;
-    const text = [`[orca-dsh-bridge ${this.host}]`, ...lines, `(host=${this.host} sessionId=${sessionId} key=${key})`].join('\n');
+    const host = this.host();
+    const text = [`[orca-dsh-bridge ${host}]`, ...lines, `(host=${host} sessionId=${sessionId} key=${key})`].join('\n');
     this.state.outbox.push({ key, sessionId, orcaSessionId: this.following(sessionId), text, status: 'queued', attempts: 0, retryAt: 0 });
     const done = this.state.outbox.filter(entry => entry.status !== 'queued');
     if (done.length > 200) this.state.outbox = this.state.outbox.filter(entry => !done.slice(0, done.length - 200).includes(entry));

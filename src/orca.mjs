@@ -7,11 +7,12 @@ import { promisify } from 'node:util';
 const searchPath = [process.env.PATH, '/usr/local/bin', '/opt/homebrew/bin', join(homedir(), '.local/bin')]
   .filter(Boolean).join(delimiter);
 
+/** `cli` may be a function, read on every call. */
 export function orcaCli(cli = 'orca', run = promisify(execFile)) {
   async function command(args) {
     let stdout;
     try {
-      ({ stdout } = await run(cli, [...args, '--json'], {
+      ({ stdout } = await run(typeof cli === 'function' ? cli() : cli, [...args, '--json'], {
         timeout: 15000, maxBuffer: 1024 * 1024, env: { ...process.env, PATH: searchPath },
       }));
     } catch (error) {

@@ -10,13 +10,13 @@ import { clientDescriptors, PACKAGE_NAME } from './protocol.mjs';
 export const ROW = 'orca-dsh-bridge';
 export const ROW_KEY = `${PACKAGE_NAME}#${ROW}`;
 const NS = 'orcaDshBridge';
-const FIELDS = ['hostLabel', 'orcaCli', 'stateDirectory'];
+// Settings serves only volatile Config fields; stateDirectory needs a restart and stays out of the form.
+const FIELDS = ['hostLabel', 'orcaCli'];
 
 export const zh = {
   summary: 'Orca bot 通过 MCP 调用 DSH；跟随的会话在每轮结束、审批和提问时回调到发起的 Orca 对话。',
-  hostLabel: '宿主标识', hostLabelHint: '决定注册到 Orca bot 的工具名和回调前缀。留空取 DSH_HOME 目录名，如 mozi-desktop。改名后已注册的 bot 自动重新注册。',
-  orcaCli: 'Orca CLI', orcaCliHint: '命令或绝对路径。会自动补上 /usr/local/bin、/opt/homebrew/bin、~/.local/bin。',
-  stateDirectory: '状态目录', stateDirectoryHint: '跟随关系、回调队列和本机连接信息。两个宿主不能共用。',
+  hostLabel: '宿主标识', hostLabelHint: '决定注册到 Orca bot 的工具名和回调前缀。留空取 DSH_HOME 目录名，如 mozi-desktop。保存后立即生效，本宿主注册过的 bot 自动换成新工具名。',
+  orcaCli: 'Orca CLI', orcaCliHint: '命令或绝对路径，保存后立即生效。会自动补上 /usr/local/bin、/opt/homebrew/bin、~/.local/bin。',
   overridden: '已修改', reset: '恢复默认', invalid: '无效的值', save: '保存', saving: '保存中…', saveFailed: '保存失败',
   unavailable: '配置不可用', readOnly: '配置只读',
   bots: 'Orca bot', botsHint: '注册会执行 orca bot tools add，同一个 bot 可以同时注册多个宿主。工具名',
@@ -28,9 +28,8 @@ export const zh = {
 };
 export const en = {
   summary: 'Orca bots drive DSH over MCP; followed sessions call back to the Orca chat on turn end, approval and question.',
-  hostLabel: 'Host label', hostLabelHint: 'Names the Orca bot tool and callback prefix. Empty uses the DSH_HOME folder name, such as mozi-desktop. Registered bots are re-registered after a rename.',
+  hostLabel: 'Host label', hostLabelHint: 'Names the Orca bot tool and callback prefix. Empty uses the DSH_HOME folder name, such as mozi-desktop. Applies on save; bots this host registered move to the new tool name.',
   orcaCli: 'Orca CLI', orcaCliHint: 'Command or absolute path. /usr/local/bin, /opt/homebrew/bin and ~/.local/bin are searched too.',
-  stateDirectory: 'State directory', stateDirectoryHint: 'Follows, callback queue and local connection. Two hosts cannot share it.',
   overridden: 'Changed', reset: 'Reset to default', invalid: 'Invalid value', save: 'Save', saving: 'Saving…', saveFailed: 'Save failed',
   unavailable: 'Configuration unavailable', readOnly: 'Configuration is read-only',
   bots: 'Orca bots', botsHint: 'Registering runs orca bot tools add; one bot can hold several hosts. Tool',

@@ -66,16 +66,109 @@ export function createDsh(ctx) {
     };
   }
 
-  async function listSessions({ cwd, after, limit = 50 }) {
-    const rows = (await sessionQuery().listSessions()).filter(({ header }) => (!cwd || header.cwd === cwd) &&
-      (!after || header.createdAt < after.createdAt ||
-        (header.createdAt === after.createdAt && header.id.localeCompare(after.sessionId) > 0)));
-    const sessions = rows.slice(0, limit).map(({ header, live }) => ({
-      sessionId: header.id, cwd: header.cwd, parentSession: header.parentSession, origin: header.origin,
-      createdAt: header.createdAt, live,
+  async function titles(query, ids) {
+    if (!query.readTitleSnapshots || !ids.length) return new Map();
+    const results = await query.readTitleSnapshots(ids);
+    return new Map(results.flatMap(result => result.status === 'fulfilled' && result.value.title
+      ? [[result.value.session.id, result.value.title]] : []));
+  }
+
+  /** Best-effort calls into the desktop's own session API; empty when this host lacks them. */
+  async function optional(method, request, empty) {
+    try { return await invoke('session', method, { request }); } catch { return empty; }
+  }
+
+  /** Sessions ordered by latest activity, with the desktop's list metadata when it has it. */
+  async function listSessions({ cwd, query: search, includeBlank = false, after, limit = 50 }) {
+    const query = sessionQuery();
+    const [records, summaries, hits] = await Promise.all([
+      query.listSessions(),
+      optional('list', {}, { items: [] }),
+      search ? optional('search', { query: search }, { items: [] }) : { items: [] },
+    ]);
+    const summary = new Map(summaries.items.map(item => [item.sessionId, item]));
+    const snippets = new Map(hits.items.map(({ sessionId, snippet }) => [sessionId, snippet]));
+    let rows = records.map(({ header, live }) => {
+      const item = summary.get(header.id);
+      return {
+        sessionId: header.id, cwd: header.cwd, parentSession: header.parentSession, origin: header.origin,
+        depth: header.delegationDepth ?? 0, preset: header.agentPreset, forked: header.isSeeded,
+        createdAt: header.createdAt, updatedAt: item?.updatedAt ?? header.createdAt,
+        lastPromptAt: item?.projections?.values?.sessionListMetadata?.lastPromptAt ?? undefined,
+        running: item?.running ?? false, blank: item?.blank, live,
+      };
+    }).filter(row => (!cwd || row.cwd === cwd) && (includeBlank || row.blank !== true) &&
+      (!after || row.updatedAt < after.updatedAt ||
+        (row.updatedAt === after.updatedAt && row.sessionId.localeCompare(after.sessionId) > 0)))
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId));
+    let named;
+    if (search) {
+      const needle = search.toLowerCase();
+      named = await titles(query, rows.map(row => row.sessionId));
+      rows = rows.filter(row => named.get(row.sessionId)?.toLowerCase().includes(needle) || snippets.has(row.sessionId));
+    } else {
+      named = await titles(query, rows.slice(0, limit).map(row => row.sessionId));
+    }
+    const sessions = rows.slice(0, limit).map(row => ({
+      ...row, title: named.get(row.sessionId),
+      ...(snippets.has(row.sessionId) ? { snippet: snippets.get(row.sessionId) } : {}),
     }));
     const last = sessions.at(-1);
-    return { sessions, next: rows.length > limit ? { createdAt: last.createdAt, sessionId: last.sessionId } : null };
+    return { sessions, next: rows.length > limit ? { updatedAt: last.updatedAt, sessionId: last.sessionId } : null };
+  }
+
+  const clip = (value, max = 4000) => typeof value === 'string' && value.length > max
+    ? `${value.slice(0, max)}…（截断，原长 ${value.length}）` : value;
+  /** JSON-safe copy with long strings clipped, so one tool output cannot flood the caller. */
+  const compact = value => JSON.parse(JSON.stringify(value, (_, v) => clip(v)));
+
+  /** Events inside one session by content, type or seq range. */
+  async function findEvents({ sessionId, query: search, types, fromSeq, toSeq, limit = 30 }) {
+    const query = sessionQuery();
+    const filters = [
+      ...(types ? [{ kind: 'type', values: types }] : []),
+      ...(fromSeq !== undefined || toSeq !== undefined ? [{ kind: 'seq', ...(fromSeq === undefined ? {} : { from: fromSeq }), ...(toSeq === undefined ? {} : { to: toSeq }) }] : []),
+    ];
+    let items;
+    if (search && query.searchEvents) {
+      try {
+        items = (await query.searchEvents({ sessionId, query: search, filters, limit })).items
+          .map(({ seq, type, time, snippet }) => ({ seq, type, time, snippet }));
+      } catch (error) {
+        if (error?.code !== 'SESSION_QUERY_SEARCH_DISABLED') throw error;
+      }
+    }
+    if (!items) {
+      if (!query.filterEvents) fail('This host cannot filter session events.');
+      const documents = await query.filterEvents(sessionId, [...filters, ...(search ? [{ kind: 'text', text: search }] : [])]);
+      items = documents.slice(-limit).reverse().map(({ seq, type, time, text }) => ({ seq, type, time, snippet: clip(text, 240) }));
+    }
+    return { sessionId, events: items };
+  }
+
+  async function readEvent({ sessionId, seq, before = 2, after = 2 }) {
+    const query = sessionQuery();
+    if (!query.readEvent) fail('This host cannot read single events.');
+    const window = await query.readEvent({ sessionId, seq, before, after });
+    return compact({ sessionId, target: window.target, events: window.events, startSeq: window.startSeq, endSeq: window.endSeq });
+  }
+
+  async function traceSession(sessionId) {
+    const query = sessionQuery();
+    if (!query.traceSession) fail('This host cannot trace sessions.');
+    const trace = await query.traceSession(sessionId);
+    const ids = [trace.target, ...trace.ancestors].map(record => record.header.id);
+    const walk = nodes => nodes.flatMap(node => [node.session.header.id, ...walk(node.descendants)]);
+    const named = await titles(query, [...ids, ...walk(trace.descendants)]);
+    const brief = ({ header }) => ({
+      sessionId: header.id, title: named.get(header.id), cwd: header.cwd, origin: header.origin,
+      depth: header.delegationDepth ?? 0, createdAt: header.createdAt,
+    });
+    const tree = nodes => nodes.map(node => ({ ...brief(node.session), children: tree(node.descendants) }));
+    return {
+      session: brief(trace.target), ancestors: trace.ancestors.map(brief), children: tree(trace.descendants),
+      complete: trace.complete,
+    };
   }
 
   /** Visible conversation text plus native questions and answers, newest page first. */
@@ -270,5 +363,5 @@ export function createDsh(ctx) {
     await peer.dispose();
   }
 
-  return { catalog, listSessions, readSession, createSession, prompt, cancel, running, watchInteractions, pending, respond, dispose };
+  return { catalog, listSessions, findEvents, readEvent, traceSession, readSession, createSession, prompt, cancel, running, watchInteractions, pending, respond, dispose };
 }

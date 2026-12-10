@@ -19766,8 +19766,25 @@ var PACKAGE_NAME = "orca-dsh-bridge";
 var id = external_exports.string().min(1).max(200);
 var listSchema = external_exports.object({
   cwd: external_exports.string().min(1).max(8192).optional().describe("\u53EA\u5217\u51FA\u6B64\u5DE5\u4F5C\u76EE\u5F55\u4E0B\u7684\u4F1A\u8BDD"),
-  after: external_exports.object({ createdAt: external_exports.number(), sessionId: id }).strict().optional().describe("\u4E0A\u4E00\u9875\u8FD4\u56DE\u7684 next"),
+  query: external_exports.string().trim().min(1).max(500).optional().describe("\u6309\u6807\u9898\uFF08\u4E0D\u5206\u5927\u5C0F\u5199\u7684\u5B50\u4E32\uFF09\u6216\u5BF9\u8BDD\u5185\u5BB9\u67E5\u627E\uFF0C\u4F8B\u5982\u300C\u8BE2\u4EF7\u300D"),
+  includeBlank: external_exports.boolean().default(false).describe("\u662F\u5426\u5305\u542B\u4ECE\u672A\u53D1\u8FC7\u6D88\u606F\u7684\u7A7A\u4F1A\u8BDD"),
+  after: external_exports.object({ updatedAt: external_exports.number(), sessionId: id }).strict().optional().describe("\u4E0A\u4E00\u9875\u8FD4\u56DE\u7684 next"),
   limit: external_exports.number().int().min(1).max(100).default(50)
+}).strict();
+var eventType = external_exports.string().min(1).max(100);
+var eventsSchema = external_exports.object({
+  sessionId: id,
+  query: external_exports.string().trim().min(1).max(500).optional().describe("\u5728\u672C\u4F1A\u8BDD\u5185\u6309\u5185\u5BB9\u67E5\u627E"),
+  types: external_exports.array(eventType).min(1).max(20).optional().describe("\u53EA\u8981\u8FD9\u4E9B\u4E8B\u4EF6\u7C7B\u578B\uFF0C\u4F8B\u5982 user/message\u3001assistant/message\u3001tool/call\u3001tool/result"),
+  fromSeq: external_exports.number().int().nonnegative().optional(),
+  toSeq: external_exports.number().int().nonnegative().optional(),
+  limit: external_exports.number().int().min(1).max(100).default(30)
+}).strict();
+var eventSchema = external_exports.object({
+  sessionId: id,
+  seq: external_exports.number().int().nonnegative(),
+  before: external_exports.number().int().min(0).max(20).default(2).describe("\u76EE\u6807\u4E8B\u4EF6\u4E4B\u524D\u5E26\u51E0\u6761"),
+  after: external_exports.number().int().min(0).max(20).default(2).describe("\u76EE\u6807\u4E8B\u4EF6\u4E4B\u540E\u5E26\u51E0\u6761")
 }).strict();
 var readSchema = external_exports.object({
   sessionId: id,
@@ -19853,15 +19870,13 @@ var import_jsx_runtime = require("react/jsx-runtime");
 var ROW = "orca-dsh-bridge";
 var ROW_KEY = `${PACKAGE_NAME}#${ROW}`;
 var NS = "orcaDshBridge";
-var FIELDS = ["hostLabel", "orcaCli", "stateDirectory"];
+var FIELDS = ["hostLabel", "orcaCli"];
 var zh = {
   summary: "Orca bot \u901A\u8FC7 MCP \u8C03\u7528 DSH\uFF1B\u8DDF\u968F\u7684\u4F1A\u8BDD\u5728\u6BCF\u8F6E\u7ED3\u675F\u3001\u5BA1\u6279\u548C\u63D0\u95EE\u65F6\u56DE\u8C03\u5230\u53D1\u8D77\u7684 Orca \u5BF9\u8BDD\u3002",
   hostLabel: "\u5BBF\u4E3B\u6807\u8BC6",
-  hostLabelHint: "\u51B3\u5B9A\u6CE8\u518C\u5230 Orca bot \u7684\u5DE5\u5177\u540D\u548C\u56DE\u8C03\u524D\u7F00\u3002\u7559\u7A7A\u53D6 DSH_HOME \u76EE\u5F55\u540D\uFF0C\u5982 mozi-desktop\u3002\u6539\u540D\u540E\u5DF2\u6CE8\u518C\u7684 bot \u81EA\u52A8\u91CD\u65B0\u6CE8\u518C\u3002",
+  hostLabelHint: "\u51B3\u5B9A\u6CE8\u518C\u5230 Orca bot \u7684\u5DE5\u5177\u540D\u548C\u56DE\u8C03\u524D\u7F00\u3002\u7559\u7A7A\u53D6 DSH_HOME \u76EE\u5F55\u540D\uFF0C\u5982 mozi-desktop\u3002\u4FDD\u5B58\u540E\u7ACB\u5373\u751F\u6548\uFF0C\u672C\u5BBF\u4E3B\u6CE8\u518C\u8FC7\u7684 bot \u81EA\u52A8\u6362\u6210\u65B0\u5DE5\u5177\u540D\u3002",
   orcaCli: "Orca CLI",
-  orcaCliHint: "\u547D\u4EE4\u6216\u7EDD\u5BF9\u8DEF\u5F84\u3002\u4F1A\u81EA\u52A8\u8865\u4E0A /usr/local/bin\u3001/opt/homebrew/bin\u3001~/.local/bin\u3002",
-  stateDirectory: "\u72B6\u6001\u76EE\u5F55",
-  stateDirectoryHint: "\u8DDF\u968F\u5173\u7CFB\u3001\u56DE\u8C03\u961F\u5217\u548C\u672C\u673A\u8FDE\u63A5\u4FE1\u606F\u3002\u4E24\u4E2A\u5BBF\u4E3B\u4E0D\u80FD\u5171\u7528\u3002",
+  orcaCliHint: "\u547D\u4EE4\u6216\u7EDD\u5BF9\u8DEF\u5F84\uFF0C\u4FDD\u5B58\u540E\u7ACB\u5373\u751F\u6548\u3002\u4F1A\u81EA\u52A8\u8865\u4E0A /usr/local/bin\u3001/opt/homebrew/bin\u3001~/.local/bin\u3002",
   overridden: "\u5DF2\u4FEE\u6539",
   reset: "\u6062\u590D\u9ED8\u8BA4",
   invalid: "\u65E0\u6548\u7684\u503C",
@@ -19894,11 +19909,9 @@ var zh = {
 var en = {
   summary: "Orca bots drive DSH over MCP; followed sessions call back to the Orca chat on turn end, approval and question.",
   hostLabel: "Host label",
-  hostLabelHint: "Names the Orca bot tool and callback prefix. Empty uses the DSH_HOME folder name, such as mozi-desktop. Registered bots are re-registered after a rename.",
+  hostLabelHint: "Names the Orca bot tool and callback prefix. Empty uses the DSH_HOME folder name, such as mozi-desktop. Applies on save; bots this host registered move to the new tool name.",
   orcaCli: "Orca CLI",
   orcaCliHint: "Command or absolute path. /usr/local/bin, /opt/homebrew/bin and ~/.local/bin are searched too.",
-  stateDirectory: "State directory",
-  stateDirectoryHint: "Follows, callback queue and local connection. Two hosts cannot share it.",
   overridden: "Changed",
   reset: "Reset to default",
   invalid: "Invalid value",

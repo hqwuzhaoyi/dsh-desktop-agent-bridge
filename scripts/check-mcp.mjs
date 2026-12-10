@@ -35,7 +35,7 @@ try {
     stderr: 'pipe',
   }));
   const tools = (await client.listTools()).tools.map(t => t.name).sort();
-  assert.deepEqual(tools, ['dsh_answer', 'dsh_cancel', 'dsh_catalog', 'dsh_health', 'dsh_read', 'dsh_send', 'dsh_sessions', 'dsh_status', 'dsh_unfollow']);
+  assert.deepEqual(tools, ['dsh_answer', 'dsh_cancel', 'dsh_catalog', 'dsh_event', 'dsh_events', 'dsh_health', 'dsh_read', 'dsh_send', 'dsh_sessions', 'dsh_status', 'dsh_trace', 'dsh_unfollow']);
   assert.deepEqual((await client.callTool({ name: 'dsh_health', arguments: {} })).structuredContent, { version: 'smoke' });
   const sent = await client.callTool({ name: 'dsh_send', arguments: { requestId: 'r1', text: 'hi', workspaceId: 'w1' } });
   assert.equal(sent.structuredContent.following, orca, 'dsh_send must bind the calling Orca chat');

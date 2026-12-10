@@ -1,15 +1,32 @@
 import { z } from 'zod';
 
 export const PACKAGE_NAME = 'orca-dsh-bridge';
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 /** The Orca bot tool name for one host, so a bot can hold several DSH hosts. */
 export const toolName = label => `orca-dsh-bridge-${label}`;
 const id = z.string().min(1).max(200);
 
 export const listSchema = z.object({
   cwd: z.string().min(1).max(8192).optional().describe('只列出此工作目录下的会话'),
-  after: z.object({ createdAt: z.number(), sessionId: id }).strict().optional().describe('上一页返回的 next'),
+  query: z.string().trim().min(1).max(500).optional().describe('按标题（不分大小写的子串）或对话内容查找，例如「询价」'),
+  includeBlank: z.boolean().default(false).describe('是否包含从未发过消息的空会话'),
+  after: z.object({ updatedAt: z.number(), sessionId: id }).strict().optional().describe('上一页返回的 next'),
   limit: z.number().int().min(1).max(100).default(50),
+}).strict();
+const eventType = z.string().min(1).max(100);
+export const eventsSchema = z.object({
+  sessionId: id,
+  query: z.string().trim().min(1).max(500).optional().describe('在本会话内按内容查找'),
+  types: z.array(eventType).min(1).max(20).optional().describe('只要这些事件类型，例如 user/message、assistant/message、tool/call、tool/result'),
+  fromSeq: z.number().int().nonnegative().optional(),
+  toSeq: z.number().int().nonnegative().optional(),
+  limit: z.number().int().min(1).max(100).default(30),
+}).strict();
+export const eventSchema = z.object({
+  sessionId: id,
+  seq: z.number().int().nonnegative(),
+  before: z.number().int().min(0).max(20).default(2).describe('目标事件之前带几条'),
+  after: z.number().int().min(0).max(20).default(2).describe('目标事件之后带几条'),
 }).strict();
 export const readSchema = z.object({
   sessionId: id,
