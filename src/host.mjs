@@ -8,7 +8,7 @@ import { createDsh } from './dsh.mjs';
 import { orcaCli } from './orca.mjs';
 import { Bridge, atomicJson, dshHome, hostLabel } from './bridge.mjs';
 import { startHttp } from './http.mjs';
-import { VERSION, toolName, hostManifest, actionSchema, answerSchema, listSchema, readSchema, sendSchema, sessionSchema } from './protocol.mjs';
+import { VERSION, toolName, hostManifest, actionSchema, answerSchema, eventSchema, eventsSchema, listSchema, readSchema, sendSchema, sessionSchema } from './protocol.mjs';
 
 export const name = 'orca-dsh-bridge';
 export const inject = ['typert', 'connection', 'typertGateway', 'sessionController', 'sessions', 'agents', 'permissionPresets', 'llm'];
@@ -79,6 +79,9 @@ export function apply(ctx, config) {
         catalog: () => dsh.catalog(),
         sessions: params => dsh.listSessions(listSchema.parse(params)),
         read: params => dsh.readSession(readSchema.parse(params)),
+        events: params => dsh.findEvents(eventsSchema.parse(params)),
+        event: params => dsh.readEvent(eventSchema.parse(params)),
+        trace: params => dsh.traceSession(sessionSchema.parse(params).sessionId),
         send: params => bridge.send(sendSchema.parse(params)),
         status: params => bridge.status(sessionSchema.parse(params).sessionId),
         answer: params => bridge.answer(answerSchema.parse(params)),

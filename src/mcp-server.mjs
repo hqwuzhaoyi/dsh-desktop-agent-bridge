@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { VERSION, answerSchema, listSchema, readSchema, sendBase, sessionSchema } from './protocol.mjs';
+import { VERSION, answerSchema, eventSchema, eventsSchema, listSchema, readSchema, sendBase, sessionSchema } from './protocol.mjs';
 
 /** Calls the DSH host named by `<stateDirectory>/endpoint.json`. */
 export function hostCaller(stateDirectory) {
@@ -39,8 +39,13 @@ export function createMcpServer(call, orcaSessionId) {
   const { orcaSessionId: _, ...sendShape } = sendBase.shape;
   tool('dsh_health', '检查 DSH 桌面宿主是否在线。', {}, 'health', readOnly);
   tool('dsh_catalog', '列出新建会话可用的工作区、能力包和模型。', {}, 'catalog', readOnly);
-  tool('dsh_sessions', '分页列出本机所有 DSH 会话：所有工作区、运行中、历史和子会话。', listSchema.shape, 'sessions', readOnly);
+  tool('dsh_sessions',
+    '分页列出本机所有 DSH 会话，按最近活跃排序：标题、最近发消息时间、是否运行中、子会话层级等。传 query 按标题或对话内容查找；默认不含空会话。',
+    listSchema.shape, 'sessions', readOnly);
   tool('dsh_read', '分页读取会话对话，从最新页开始；向前翻页时沿用 throughSeq 并传 nextBeforeSeq。', readSchema.shape, 'read', readOnly);
+  tool('dsh_events', '在一个会话内按内容、事件类型或 seq 范围查找事件，返回 seq，可再用 dsh_event 看详情。', eventsSchema.shape, 'events', readOnly);
+  tool('dsh_event', '读取一个事件的完整内容及前后几条，例如某次工具调用的输入和输出。', eventSchema.shape, 'event', readOnly);
+  tool('dsh_trace', '读取会话树：祖先链和它派生的所有子会话。', sessionSchema.shape, 'trace', readOnly);
   tool('dsh_send',
     '向 DSH 会话发消息；省略 sessionId 时在 workspaceId 新建会话。发送后该会话跟随当前 Orca 对话：每轮结束、审批和提问都会回调到这里。重试同一请求保持 requestId 不变。',
     sendShape, 'send', {}, args => ({ ...args, ...(orcaSessionId ? { orcaSessionId } : {}) }));
